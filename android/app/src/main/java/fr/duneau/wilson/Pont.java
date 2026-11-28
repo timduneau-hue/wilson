@@ -81,6 +81,22 @@ public class Pont {
         return "ok : appel direct" + (a.peutRevenir() ? ", retour à Wilson" : " (retour automatique impossible : autorisation « par-dessus les autres applis » manquante)");
     }
 
+    /** Réponse de Timothée du 28/11/26, 19h02 (« Oui. Je veux bien, oui. ») : appeler aussi les gens du répertoire du
+     *  téléphone. Cherche ce nom dans ses contacts (Repertoire.java) et renvoie un texte JSON. Sans l'autorisation
+     *  « Contacts » : Android la lui demande, et {"autorisation":false} est renvoyé (il redemande l'appel ensuite). */
+    @JavascriptInterface
+    public String chercherContact(String nom) {
+        try {
+            if (!a.aLe(android.Manifest.permission.READ_CONTACTS)) {
+                ui.post(a::demanderContacts);
+                return "{\"autorisation\":false}";
+            }
+            return Repertoire.chercher(a, nom).toString();
+        } catch (Exception e) {
+            return "{\"erreur\":" + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
+
     /** Le son de Wilson dans la voiture : demandé à Android pendant une discussion (true), rendu après (false). */
     @JavascriptInterface
     public String sonVoiture(boolean actif) {

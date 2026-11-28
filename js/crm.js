@@ -111,10 +111,21 @@ const NON = /\b(non|pas|attends?|annule|annuler|stop|change|changer|modifie|modi
 // Journal du 27/11/26, 11h09 (téléphone, en voiture) : « Appelle papi » a été cherché parmi les clients ; quatre clients au
 // nom vaguement proche ont été proposés, puis « c'est dans mon répertoire, c'est pas un client ». Un proche désigné par un
 // mot de la famille n'est jamais un client du CRM : il est dit tout de suite, sans liste de clients.
+const procheNet = (txt) => plat(txt).replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(mon |ma |mes |a |au |le |la )/, '').trim();
 export function estProche(txt) {
-  const t = plat(txt).replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(mon |ma |mes |a |au |le |la )/, '').trim();
-  return /^(papi|papy|pepe|mamie|mamy|meme|maman|papa|mere|pere|tonton|tata|parrain|marraine|beau pere|belle mere|belle maman|beau papa|femme|mari|cherie?|frere|soeur|fils|fille|grand pere|grand mere)$/.test(t);
+  return /^(papi|papy|pepe|mamie|mamy|meme|maman|papa|mere|pere|tonton|tata|parrain|marraine|beau pere|belle mere|belle maman|beau papa|femme|mari|cherie?|frere|soeur|fils|fille|grand pere|grand mere)$/.test(procheNet(txt));
 }
+// Réponse de Timothée du 28/11/26, 19h02 (question q261127a : « Oui. Je veux bien, oui. ») : Wilson appelle aussi les gens du
+// répertoire de son téléphone. Un proche peut y être enregistré sous un autre mot (« mon grand-père » → « Papi ») : les mots
+// de même sens sont essayés l'un après l'autre, celui qu'il a dit d'abord.
+const PROCHES_PAREILS = [['papi', 'papy', 'pepe', 'grand pere', 'grand papa'], ['mamie', 'mamy', 'meme', 'grand mere', 'grand maman'],
+  ['papa', 'pere'], ['maman', 'mere'], ['tonton', 'oncle'], ['tata', 'tante'], ['belle mere', 'belle maman'], ['beau pere', 'beau papa']];
+export function variantesProche(txt) {
+  const t = procheNet(txt), g = PROCHES_PAREILS.find((l) => l.includes(t));
+  return g ? [t, ...g.filter((x) => x !== t)] : [String(txt || '').trim()];
+}
+// Nom tel que l'appli Android le compare (Repertoire.java) : sans accent, minuscules, mots séparés par une espace.
+export const nomRepertoire = (s) => plat(s).replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function estOui(txt) { const t = plat(txt); return OUI.test(t) && !NON.test(t); }
 
@@ -207,8 +218,9 @@ export const CRM_TOOLS = [
       client: { type: 'STRING', description: "la société ou le contact ; ou « maison », « agence Nantes », « agence Cholet », « agence Rennes », « plateforme Arnage »" },
       lieu: { type: 'STRING', description: "seulement pour un endroit qui n'est pas un client (« centre commercial Atlantis Saint-Herblain », « Leroy Merlin Rezé », « gare de Nantes ») : son nom et sa ville, tels qu'il les a dits ; client vide" } } } },
   { name: 'appeler', behavior: 'BLOCKING',
-    description: "Appeler un client : affiche sur l'écran un grand bouton vert avec son numéro ; Timothée appuie dessus pour lancer l'appel.",
-    parameters: { type: 'OBJECT', properties: { client: { type: 'STRING', description: 'la société ou le contact' }, contact: { type: 'STRING', description: 'la personne à appeler, si elle est précisée' } }, required: ['client'] } },
+    description: "Appeler un client, ou quelqu'un du répertoire de son téléphone (famille, ami : décision de Timothée du 28/11/26) : affiche sur l'écran un grand bouton vert ; Timothée appuie dessus pour lancer l'appel.",
+    parameters: { type: 'OBJECT', properties: { client: { type: 'STRING', description: "la société ou le contact ; pour quelqu'un du répertoire, son nom tel qu'il l'a dit (« papi », « Julien Martin »)" }, contact: { type: 'STRING', description: 'la personne à appeler chez ce client, si elle est précisée' },
+      repertoire: { type: 'BOOLEAN', description: "true si ce n'est PAS un client mais quelqu'un de sa famille ou de ses amis, ou s'il dit que c'est dans son répertoire : cherché dans les contacts de son téléphone, pas dans le CRM" } }, required: ['client'] } },
   { name: 'crm_noter', behavior: 'BLOCKING',
     description: "Prépare une écriture dans le CRM : tache (un rappel à une date), compte_rendu (visite ou appel), rdv (prochain rendez-vous avec date et heure), note. RIEN n'est écrit : l'outil renvoie la phrase exacte à relire à Timothée. N'appelle crm_confirmer qu'après son « oui ».",
     parameters: { type: 'OBJECT', properties: {
@@ -794,11 +806,9 @@ export class Crm {
   }
 
   // ---- appeler (C4) ----
-  async callTarget({ client = '', contact = '' } = {}, signal) {
-    if (estProche(client) && !String(contact || '').trim()) {
-      this.log(`appeler : « ${client} » est un proche, pas un client — rien cherché dans le CRM`);
-      return { ok: false, dire: `« ${client} » est un proche, pas un client : tu ne peux appeler que ses clients du CRM, pas encore les contacts de son téléphone. Dis-le-lui simplement en une phrase, sans proposer de client.` };
-    }
+  async callTarget({ client = '', contact = '', repertoire = false } = {}, signal) {
+    const perso = repertoire === true || repertoire === 'true';
+    if (perso || (estProche(client) && !String(contact || '').trim())) return this._appelRepertoire(String(client || '').trim() || String(contact || '').trim());
     const Q = await this._qui(client, signal);
     if (Q.dire) return { ok: false, dire: Q.dire };
     const S = Q.soc, e = { societe: S.societe, cle: (S.principal || {}).cle || '', contact: (S.principal || {}).nom || '' };
@@ -813,6 +823,52 @@ export class Crm {
     this.call = { nom: c.nom, societe: e.societe, cle: c.cle || e.cle, tel, aff: String(c.tel).trim() };
     return { ok: true, target: this.call,
       dire: `Le bouton vert pour appeler ${c.nom} (${e.societe}) au ${String(c.tel).trim()} est affiché : dis-lui d'appuyer dessus pour lancer l'appel.` };
+  }
+
+  // Réponse de Timothée du 28/11/26, 19h02 (q261127a) : un proche ou une personne de son répertoire (« c'est dans mon
+  // répertoire, c'est pas un client ») est cherché dans les contacts du téléphone, par l'appli Android (window.WilsonAndroid,
+  // chercherContact). Rien n'est cherché dans le CRM. Le bouton vert est le même que pour un client ; après l'appel, pas de
+  // compte rendu proposé (ce n'est pas un client). Aucun numéro du répertoire n'est écrit au journal.
+  _repertoire(nom) {
+    const A = typeof window !== 'undefined' ? window.WilsonAndroid : null;
+    if (!A || typeof A.chercherContact !== 'function') return null;
+    let r = { contacts: [] };
+    for (const essai of variantesProche(nom)) {
+      try { r = JSON.parse(A.chercherContact(essai) || '{}') || {}; } catch (x) { return { erreur: x.message || 'réponse illisible' }; }
+      if (r.autorisation === false || r.erreur || (Array.isArray(r.contacts) && r.contacts.length)) return r;
+    }
+    return r;
+  }
+  _appelRepertoire(nom) {
+    const R = this._repertoire(nom);
+    if (!R) {
+      const vieille = typeof window !== 'undefined' && !!window.WilsonAndroid;
+      this.log(`appeler : « ${nom} » est dans son répertoire, pas un client — ${vieille ? 'appli du téléphone pas encore à jour' : 'pas d\'appli du téléphone ici'} : rien cherché`);
+      return { ok: false, dire: `« ${nom} » n'est pas un client : c'est quelqu'un du répertoire de son téléphone. ${vieille ? 'La nouvelle version de l\'appli du téléphone, qui sait lire ses contacts, n\'est pas encore installée (elle s\'installe toute seule bientôt)' : 'Tu ne peux appeler les contacts de son téléphone que depuis l\'appli Wilson du téléphone, pas d\'ici'}. Dis-le-lui simplement en une phrase, sans proposer de client.` };
+    }
+    if (R.erreur) {
+      this.log(`appeler : répertoire du téléphone illisible (${String(R.erreur).slice(0, 80)})`);
+      return { ok: false, dire: `Le répertoire de son téléphone n'a pas pu être lu. Dis-le-lui simplement en une phrase, sans proposer de client.` };
+    }
+    if (R.autorisation === false) {
+      this.log('appeler : autorisation « Contacts » pas encore accordée — demandée au téléphone');
+      return { ok: false, dire: `Pour appeler les contacts de son téléphone, l'appli doit d'abord avoir le droit de les lire : Android vient de le lui demander. Dis-lui en une phrase d'appuyer sur « Autoriser », puis de te redemander l'appel. Si aucune fenêtre ne s'affiche : Réglages du téléphone, Applications, Wilson, Autorisations, Contacts.` };
+    }
+    let L = (Array.isArray(R.contacts) ? R.contacts : []).filter((c) => c && c.nom && String(c.tel || '').replace(/\D/g, '').length >= 3);
+    const exact = L.filter((c) => variantesProche(nom).some((v) => nomRepertoire(c.nom) === nomRepertoire(v)));
+    if (exact.length === 1) L = exact;
+    if (!L.length) {
+      this.log(`appeler : personne pour « ${nom} » dans le répertoire du téléphone`);
+      return { ok: false, dire: `Personne au nom de « ${nom} » dans le répertoire de son téléphone. Dis-le-lui en une phrase et demande-lui sous quel nom il l'a enregistré ; ne propose aucun client.` };
+    }
+    if (L.length > 1) {
+      this.log(`appeler : ${L.length} contacts du répertoire possibles pour « ${nom} » — je demande lequel`);
+      return { ok: false, dire: `Plusieurs contacts de son répertoire correspondent à « ${nom} » : ${L.slice(0, 4).map((c) => c.nom).join(', ')}. Demande-lui lequel appeler (dis seulement les noms, jamais les numéros), puis rappelle appeler avec repertoire = true et client = le nom qu'il choisit.` };
+    }
+    const c = L[0], tel = String(c.tel).replace(/[^\d+]/g, '');
+    this.call = { nom: c.nom, societe: 'Répertoire du téléphone', cle: '', tel, aff: String(c.tel).trim(), repertoire: true };
+    this.log(`appeler : « ${nom} » trouvé dans le répertoire du téléphone`);
+    return { ok: true, target: this.call, dire: `Le bouton vert pour appeler ${c.nom} (répertoire de son téléphone) est affiché : dis-lui d'appuyer dessus pour lancer l'appel (ne dis pas le numéro).` };
   }
 }
 

@@ -133,6 +133,10 @@ public class MainActivity extends Activity {
             if (n != null) composer(n, aLe(Manifest.permission.CALL_PHONE));
             return;
         }
+        if (code == 3) {                                                                // « Contacts » (28/11/26) : il redemande l'appel
+            journal(aLe(Manifest.permission.READ_CONTACTS) ? "Autorisation « Contacts » accordée" : "Autorisation « Contacts » refusée");
+            return;
+        }
         demarrerEcoute();
         vue.reload();                                                                   // la page redemande le micro, cette fois accordé
         ui.postDelayed(this::autorisationsAndroid, 1500);
@@ -199,6 +203,11 @@ public class MainActivity extends Activity {
             return;
         }
         composer(num, direct);
+    }
+
+    /** Réponse de Timothée du 28/11/26 (appeler les gens de son répertoire) : l'autorisation « Contacts », demandée au besoin. */
+    void demanderContacts() {
+        if (!aLe(Manifest.permission.READ_CONTACTS)) requestPermissions(new String[] { Manifest.permission.READ_CONTACTS }, 3);
     }
 
     void composer(String num, boolean direct) {
