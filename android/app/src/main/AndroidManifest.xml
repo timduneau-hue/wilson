@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 20/11/26 : le bouton vert de Wilson appelle tout de suite, puis Wilson revient devant (comme après le GPS) -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- 28/11/26 (réponse de Timothée : « Oui. Je veux bien ») : appeler aussi les gens du répertoire du téléphone -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- A2 : Samsung ferme les applis en arrière-plan -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- A13 : l'appli installe elle-même ses nouvelles versions -->

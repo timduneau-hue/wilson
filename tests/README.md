@@ -124,3 +124,5 @@ Remarque du 19/11/26 08h55 : « quand je demande de démarrer la voiture pour la
 Réponse du 24/11/26 10h20 à la question q261123a (« tu discutais à côté sans me regarder… ») : « Non, tu peux laisser comme ça, c'est très bien. » — pas de correction : la permission après un outil et les 30 s de grâce de la tablette restent telles quelles.
 
 Journal du 24/11/26 (voiture) — corrigé en 1.45.29 : fin d'appel dite à tort sur un seul relevé (17h38:19) et proposition du compte rendu perdue (17h39:38 « tu allais dire quelque chose ? » → « Non, je t'écoute ») ; bout de consigne lu à voix haute après un mot isolé (14h00:11 « Pardon. ou écoute ce qu'il veut. ») : consigne reformulée et phrase coupée comme une didascalie (`voiture_unit.mjs`).
+
+Réponse du 28/11/26 19h02 à la question q261127a (appeler aussi les gens du répertoire de son téléphone) : « Oui. Je veux bien, oui. » — fait en 1.45.36 : outil `appeler` avec `repertoire`, contacts cherchés sur le téléphone par l'appli Android (`Repertoire.java`, autorisation « Contacts » demandée au premier appel), pas de compte rendu proposé après (`e2e_journal_2611.py`, section 12).

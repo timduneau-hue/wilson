@@ -260,6 +260,7 @@ export class EcranMethodes {
     if (dt < 8000) return;                       // l'appel n'est pas encore parti (ou annulé tout de suite)
     this._callAfter = null;
     if (dt > 2 * 3600000 || !this.crm.on) return;
+    if (c.repertoire) { this.log(`Retour d'appel après ${Math.round(dt / 1000)} s (répertoire du téléphone, pas un client) : pas de compte rendu proposé`); return; }
     this._lastCall = c;
     this.log(`Retour d'appel après ${Math.round(dt / 1000)} s : je propose le compte rendu`);
     setTimeout(() => { if (this.state === 'veille' || this.state === 'dodo') this.startConversation('apres_appel'); }, 1200);

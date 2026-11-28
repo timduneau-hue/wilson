@@ -20,6 +20,11 @@
 Journal du 27/11/26 (téléphone en voiture, 1.45.34) — correction de la 1.45.35.
  7. 11h09 : « Appelle papi » cherché parmi les clients (quatre clients au nom vaguement proche proposés), puis « c'est dans mon
     répertoire, c'est pas un client ». → un proche (papi, mamie, maman…) n'est jamais cherché dans le CRM : dit tout de suite.
+Réponse de Timothée du 28/11/26, 19h02 (question q261127a : appeler aussi les gens du répertoire du téléphone : « Oui ») — 1.45.36.
+ 8. Un proche, ou quelqu'un « de son répertoire » (appeler avec repertoire), est cherché dans les contacts du téléphone par
+    l'appli Android (chercherContact) : autorisation demandée, mots de même sens (papi / papy / pépé), plusieurs contacts →
+    il choisit (noms seulement), un seul → bouton vert ; pas de compte rendu proposé après l'appel ; ni tablette ni vieille
+    appli : dit simplement.
 """
 import asyncio, re, json, os, base64
 import numpy as np
@@ -293,10 +298,48 @@ async def main():
             const client = await C.callTarget({ client: 'Papin' });
             return { papi, mamie, vusProches, vus: vus.slice(), client };
           } finally { C._qui = q0; } })()""")
-        check('11h09 : « Appelle papi » → « un proche, pas un client », sans liste de clients', not r['papi']['ok'] and 'un proche, pas un client' in r['papi']['dire'] and 'Plusieurs clients' not in r['papi']['dire'], str(r['papi'])[:300])
-        check('… « ma grand-mère » aussi, et le CRM n\'est jamais interrogé pour un proche', 'un proche' in r['mamie']['dire'] and r['vusProches'] == [], str(r)[:300])
+        check('11h09 : « Appelle papi » → « pas un client, répertoire du téléphone », sans liste de clients (sans appli : pas d\'ici)', not r['papi']['ok'] and 'pas un client' in r['papi']['dire'] and 'répertoire' in r['papi']['dire'] and 'pas d\'ici' in r['papi']['dire'] and 'Plusieurs clients' not in r['papi']['dire'], str(r['papi'])[:300])
+        check('… « ma grand-mère » aussi, et le CRM n\'est jamais interrogé pour un proche', 'pas un client' in r['mamie']['dire'] and r['vusProches'] == [], str(r)[:300])
         check('… un vrai nom de client est toujours cherché dans le CRM', r['vus'] == ['Papin'] and 'Plusieurs clients' in r['client']['dire'], str(r)[:300])
 
+        # ---------- 12. 28/11/26, 19h02 : sa réponse « Oui » → les contacts du téléphone (appli Android) ----------
+        r = await page.evaluate("""(async () => { const C = wilson.crm, W = wilson, q0 = C._qui, vus = [], essais = [], A0 = window.WilsonAndroid;
+          C._qui = async (client) => { vus.push(client); return { dire: 'Plusieurs clients possibles pour « ' + client + ' » : PIPO, PAPIN.' }; };
+          const REP = [{ nom: 'Papy', tel: '06 11 22 33 44' }, { nom: 'Julien Martin', tel: '06 55 66 77 88' }, { nom: 'Julien Martineau', tel: '+33 6 99 88 77 66' }];
+          const plat = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+          let permis = false;
+          try {
+            window.WilsonAndroid = { appeler: () => 'ok', chercherContact: (n) => { essais.push(n); if (!permis) return '{"autorisation":false}';
+              const q = plat(n).split(' ').filter(Boolean); return JSON.stringify({ autorisation: true, contacts: REP.filter((c) => q.every((m) => plat(c.nom).split(' ').includes(m))) }); } };
+            const sansDroit = await C.callTarget({ client: 'papi' });
+            permis = true; essais.length = 0;
+            const papi = await C.callTarget({ client: 'papi' }), essaisPapi = essais.slice();
+            const pepe = await C.callTarget({ client: 'mon grand-père' });
+            const deux = await C.callTarget({ client: 'Julien', repertoire: true });
+            const exact = await C.callTarget({ client: 'Julien Martin', repertoire: true });
+            const aucun = await C.callTarget({ client: 'Gaston', repertoire: true });
+            const vusRep = vus.slice();
+            window.WilsonAndroid = { appeler: () => 'ok' };
+            const vieille = await C.callTarget({ client: 'papi' });
+            // après l'appel d'un proche : pas de compte rendu proposé
+            const s0 = W.startConversation, demarre = []; W.startConversation = (x) => { demarre.push(x); };
+            const on0 = Object.getOwnPropertyDescriptor(C, 'on'); try { Object.defineProperty(C, 'on', { value: true, configurable: true, writable: true }); } catch (_) {}
+            W._lastCall = null; W._callAfter = { ...papi.target, at: Date.now() - 20000 }; W._backFromCall();
+            await new Promise((ok) => setTimeout(ok, 1600));
+            const apres = { demarre: demarre.slice(), last: W._lastCall };
+            W.startConversation = s0; if (on0) Object.defineProperty(C, 'on', on0); else delete C.on;
+            return { sansDroit, papi, essaisPapi, pepe, deux, exact, aucun, vusRep, vieille, apres };
+          } finally { C._qui = q0; if (A0) window.WilsonAndroid = A0; else delete window.WilsonAndroid; } })()""")
+        check('19h02 : sans l\'autorisation « Contacts » → dit d\'appuyer sur « Autoriser » puis de redemander', not r['sansDroit']['ok'] and 'Autoriser' in r['sansDroit']['dire'], str(r['sansDroit'])[:300])
+        check('… « papi » trouvé sous « Papy » (mots de même sens, celui qu\'il a dit d\'abord) → bouton vert, numéro du répertoire', r['papi']['ok'] and r['papi']['target']['nom'] == 'Papy' and r['papi']['target']['tel'] == '0611223344' and r['papi']['target'].get('repertoire') and r['essaisPapi'][:2] == ['papi', 'papy'], str(r['papi'])[:300] + str(r['essaisPapi']))
+        check('… le numéro n\'est pas dans ce que Wilson doit dire', '06' not in r['papi']['dire'] and '33 44' not in r['papi']['dire'], r['papi']['dire'][:300])
+        check('… « mon grand-père » → Papy aussi', r['pepe']['ok'] and r['pepe']['target']['nom'] == 'Papy', str(r['pepe'])[:300])
+        check('… « Julien » (répertoire) : deux contacts → il choisit, noms seulement, aucun numéro', not r['deux']['ok'] and 'Julien Martin' in r['deux']['dire'] and 'Julien Martineau' in r['deux']['dire'] and '06' not in r['deux']['dire'], str(r['deux'])[:300])
+        check('… « Julien Martin » : le nom exact est pris (pas Julien Martineau)', r['exact']['ok'] and r['exact']['target']['nom'] == 'Julien Martin', str(r['exact'])[:300])
+        check('… personne au nom dit → il lui demande sous quel nom il l\'a enregistré', not r['aucun']['ok'] and 'Personne au nom' in r['aucun']['dire'], str(r['aucun'])[:300])
+        check('… le CRM n\'est jamais interrogé pour le répertoire', r['vusRep'] == [], str(r['vusRep']))
+        check('… appli du téléphone pas encore à jour → dit simplement, sans client', not r['vieille']['ok'] and 'pas encore installée' in r['vieille']['dire'], str(r['vieille'])[:300])
+        check('… après l\'appel d\'un proche, pas de compte rendu proposé', r['apres']['demarre'] == [] and not r['apres']['last'], str(r['apres'])[:300])
         errs = [l for l in logs if 'PAGEERROR' in l]
         check('Aucune erreur JavaScript', not errs, '; '.join(errs)[:300])
         await b.close()
