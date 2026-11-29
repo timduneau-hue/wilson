@@ -26,16 +26,22 @@ export class Vision {
     this._facingN = 0; this._awayN = 0; this._facingSince = 0; this.sureAt = 0; this.lookInfo = null; this.onLook = null; this.forceLook = false; this.calib = { yaw: 0, pitch: 0, down: 0 };
     this.stats = { ms: 0, last: 0, trip: 0, n: 0 };
     this._lastResult = 0; this.restarts = 0; this.fixes = []; this.camRestarts = 0; this._noVideo = 0;
+    // Relances de suite sans aucun résultat (remises à zéro au premier résultat) et délais : 8 s pour les 3 premières, puis
+    // 1 min, sans jamais abandonner (journal du 29/11/26, 10h47 à 10h50 : 20 relances en 3 min, puis plus aucune, et Wilson
+    // est resté aveugle 4 h 30, jusqu'au rechargement de la page). onBloquee : prévenu à la 5e relance de suite sans résultat, puis toutes les 30.
+    this._suite = 0; this.delais = { relance: 8000, lente: 60000 }; this.onBloquee = null;
   }
+  // L'analyse ne rend plus rien malgré au moins une relance.
+  get bloquee() { return this._suite > 0; }
   // Plus de résultat depuis 2,5 s (caméra figée au retour d'arrière-plan, analyse bloquée…) : le regard n'est plus fiable.
   // L'appli ne s'en sert plus tant que ça dure (journal du 25/10/26 : « plus regardé / regardé » toutes les 3 s pendant 85 s).
   get stale() { return !!this.worker && this.modelsDone && !document.hidden && performance.now() - this._lastResult > 2500; }
   _constraints() { return { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 20 } }, audio: false }; }
   _trackDead() { const t = this.stream && this.stream.getVideoTracks()[0]; return !t || t.readyState === 'ended' || t.muted; }
   // Caméra figée (image absente depuis 5 s, appli au premier plan) : elle est rouverte.
-  async _restartCamera() {
+  async _restartCamera(why = 'plus d\'image de la caméra depuis 5 s') {
     this.camRestarts++;
-    this.onInfo && this.onInfo('Vision : plus d\'image de la caméra depuis 5 s → caméra rouverte');
+    this.onInfo && this.onInfo(`Vision : ${why} → caméra rouverte`);
     try {
       if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
       this.stream = await navigator.mediaDevices.getUserMedia(this._constraints());
@@ -67,11 +73,15 @@ export class Vision {
   }
   // L'analyse ne répond plus (8 s) : on la relance (Wilson ne doit jamais rester figé).
   _restartWorker(why) {
-    this.restarts++;
-    this.onInfo && this.onInfo(`Vision : ${why} → analyse relancée`);
+    this.restarts++; this._suite++;
+    const n = this._suite;
+    this.onInfo && this.onInfo(`Vision : ${why} → analyse relancée${n > 1 ? ` (${n}e fois de suite${n >= 3 ? ', prochain essai dans 1 min' : ''})` : ''}`);
     try { this.worker && this.worker.terminate(); } catch (_) {}
     this.worker = null; this.gazeReady = false; this.modelsDone = false; this.looking = false;
+    // Une analyse neuve qui ne rend toujours rien : c'est l'image qui est figée (la caméra paraît vivante) → caméra rouverte aussi.
+    if (n === 2 && !document.hidden && this.stream) this._restartCamera('analyse toujours sans résultat après une relance');
     this._startWorker();
+    if (n >= 5 && (n - 5) % 30 === 0 && this.onBloquee) this.onBloquee(n);   // à la 5e, puis toutes les 30 (≈ 30 min)
   }
 
   stop() { clearTimeout(this._timer); this._stopWorker(); if (this.stream) this.stream.getTracks().forEach((t) => t.stop()); }
@@ -95,7 +105,9 @@ export class Vision {
     }
     this._noVideo = 0;
     if (this.video.readyState < 2 || !this.worker) return;
-    if (this.modelsDone && !document.hidden && now - this._lastResult > 8000 && this.restarts < 20) return this._restartWorker('plus de réponse de l\'analyse depuis 8 s');
+    // (une analyse relancée qui ne se dit même plus prête est relancée aussi, au bout d'1 min)
+    const attente = this._suite >= 3 || !this.modelsDone ? this.delais.lente : this.delais.relance;
+    if ((this.modelsDone || this._suite) && !document.hidden && now - this._lastResult > attente) return this._restartWorker(`plus de réponse de l'analyse depuis ${Math.round(attente / 1000)} s`);
     if (this._busy && now - this._sentAt < 4000) return;          // une image à la fois : jamais de file d'attente
     this._busy = true; this._sentAt = now;
     const maxFaces = this.fps >= 8 && this.stats.n % 2 === 0 ? 2 : 1;   // 2e visage une fois sur deux
@@ -132,6 +144,7 @@ export class Vision {
     if (d.type !== 'result') return;
     const now = performance.now(); this._lastResult = now;
     this._busy = false;
+    if (this._suite) { this.onInfo && this.onInfo(`Vision : analyse de nouveau active (après ${this._suite} relance${this._suite > 1 ? 's' : ''} de suite)`); this._suite = 0; }
     this.stats.trip = now - this._sentAt; this.stats.last = d.ms; this.stats.ms = this.stats.ms ? this.stats.ms * 0.6 + d.ms * 0.4 : d.ms; this.stats.n++;
     this.stats.fd = d.fdMs || 0; this.stats.lm = d.lmMs || 0;
     this.light = this.light * 0.9 + d.light * 0.1;
