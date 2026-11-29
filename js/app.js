@@ -38,7 +38,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.45.36';
+const VERSION = '1.45.37';
 
 class App {
   constructor() {
@@ -261,6 +261,7 @@ class App {
       this.vision = new Vision(); this.vision.mirror = !this.settings.mirror; this.vision.calib = { yaw: 0, pitch: 0, down: 0, ...(this.settings.gazeCalib || {}) };
       this.vision.onPresence = (p) => this._presence(p);
       this.vision.onInfo = (m) => this.log(m);
+      this.vision.onBloquee = () => this._rechargerVision();
       const v = this.vision;
       await v.start();
       // Journal du 05/11/26, 18h08:53 (appli) : la voiture a été reconnue pendant que la caméra s'ouvrait ; la caméra arrêtée
@@ -349,6 +350,27 @@ class App {
     };
     go();
   }
+  // Vision toujours bloquée malgré 5 relances de suite (journal du 29/11/26 : analyse sans résultat de 10h47 à 15h27, Wilson
+  // ne voyait plus qu'on le regardait ; seul le rechargement de la page l'a réparée) : la page est rechargée dès que Wilson
+  // est en veille (jamais pendant une discussion, un appel, les réglages ni un outil), une fois par 30 min au plus.
+  _rechargerVision() {
+    if (this._majEnCours || this._visionRecharge) return;
+    let avant = 0; try { avant = +(sessionStorage.getItem('wilson.visionRecharge') || 0); } catch (_) {}
+    if (Date.now() - avant < 30 * 60000) { this.log('Vision toujours bloquée : page déjà rechargée il y a moins de 30 min, je continue de la relancer'); return; }
+    this._visionRecharge = true;
+    const go = () => {
+      if (!this.vision || !this.vision.bloquee) { this._visionRecharge = false; return; }   // revenue toute seule
+      const occupe = this.state !== 'veille' || this.phone || this.settingsOpen || this._majEnCours || (this.audio && this.audio.playing)
+        || this._outilsEnCours > 0 || (this._searches && this._searches.size);
+      if (occupe) return setTimeout(go, 5000);
+      try { sessionStorage.setItem('wilson.visionRecharge', String(Date.now())); } catch (_) {}
+      this.log('Vision toujours bloquée malgré les relances : rechargement de la page, comme au démarrage', true);
+      this.remote.flush({ beacon: true });
+      setTimeout(() => this._rechargerPage(), 1500);
+    };
+    go();
+  }
+  _rechargerPage() { location.reload(); }
   // Remarque → correction tout de suite par Claude sur le PC (décision de Timothée du 16/11/26), avec les 15 dernières
   // minutes du journal de l'appareil (ce qu'il a dit, ce que Wilson a répondu, les outils, les erreurs).
   async lancerCorrection(remarque) {

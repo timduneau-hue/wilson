@@ -16,7 +16,7 @@ export const MAISON_TOOLS = [
     description: "État actuel de la maison : chaque appareil (lumières, télé, enceinte…) avec sa pièce, s'il est allumé, sa luminosité, son volume, ce qu'il joue. À appeler pour répondre à « qu'est-ce qui est allumé ? », « la télé est allumée ? », ou avant d'agir si tu as un doute.",
     parameters: { type: 'OBJECT', properties: { appareils: { type: 'ARRAY', items: { type: 'STRING' }, description: 'identifiants (light.xxx…) ou noms ; vide = toute la maison' } } } },
   { name: 'maison_commande', behavior: 'BLOCKING',
-    description: "Agit sur UN appareil de la maison. Plusieurs appareils (« les lumières du salon ») : un appel par appareil. Actions : allumer, eteindre, basculer, luminosite (valeur 0 à 100), volume (0 à 100), volume_plus / volume_moins (valeur = nombre de crans, 2 par défaut), muet, son (remettre le son), lecture, pause, stop, suivant, precedent, appli (valeur = Netflix, YouTube, Prime Video ou France TV : allume la télé si besoin et ouvre l'appli), radio (valeur = nom de la station, ex. France Inter, Nostalgie, RTL : la diffuse sur l'enceinte ou sur la télé), source (valeur = entrée), clignoter (valeur = nombre de clignotements, 5 par défaut), temperature (valeur en °C : chauffage ou clim, par exemple celle de la voiture ; l'allume aussi). « Chauffe la voiture » (règle de Timothée) : allumer le « Chauffage de la voiture » SANS valeur = chauffage à fond + dégivrages avant et arrière, en un seul appel ; « mets la voiture à 20 » : temperature. La voiture met jusqu'à une minute et peut refuser (clé restée dedans…) : dis « je lance le chauffage, je te dis si la voiture refuse », jamais qu'il fait déjà chaud ; sa réponse te sera donnée en message.",
+    description: "Agit sur UN appareil de la maison. Plusieurs appareils (« les lumières du salon ») : un appel par appareil. Actions : allumer, eteindre, basculer, luminosite (valeur 0 à 100), volume (0 à 100), volume_plus / volume_moins (valeur = nombre de crans, 2 par défaut ; sur une lumière, « baisse / monte un peu » : luminosité de 10 % par cran), muet, son (remettre le son), lecture, pause, stop, suivant, precedent, appli (valeur = Netflix, YouTube, Prime Video ou France TV : allume la télé si besoin et ouvre l'appli), radio (valeur = nom de la station, ex. France Inter, Nostalgie, RTL : la diffuse sur l'enceinte ou sur la télé), source (valeur = entrée), clignoter (valeur = nombre de clignotements, 5 par défaut), temperature (valeur en °C : chauffage ou clim, par exemple celle de la voiture ; l'allume aussi). « Chauffe la voiture » (règle de Timothée) : allumer le « Chauffage de la voiture » SANS valeur = chauffage à fond + dégivrages avant et arrière, en un seul appel ; « mets la voiture à 20 » : temperature. La voiture met jusqu'à une minute et peut refuser (clé restée dedans…) : dis « je lance le chauffage, je te dis si la voiture refuse », jamais qu'il fait déjà chaud ; sa réponse te sera donnée en message.",
     parameters: { type: 'OBJECT', properties: {
       appareil: { type: 'STRING', description: "l'identifiant de l'inventaire (light.grande_lumiere_salon…), ou son nom" },
       action: { type: 'STRING', enum: ACTIONS },
@@ -229,6 +229,7 @@ export class Maison {
     const VERBE = { allumer: "j'allume", eteindre: "j'éteins", basculer: 'je bascule', luminosite: `luminosité ${v || '50'} %`, volume: `volume ${v || '30'} %`,
       volume_plus: 'je monte le son', volume_moins: 'je baisse le son', muet: 'je coupe le son', son: 'je remets le son', lecture: 'lecture', pause: 'pause',
       stop: 'stop', suivant: 'suivant', precedent: 'précédent', appli: `j'ouvre ${v}`, radio: `je mets ${v}`, source: `entrée ${v}`, clignoter: 'je fais clignoter' };
+    if (e && e.domaine === 'light' && /^volume_/.test(action)) return `${nom} : ${action === 'volume_plus' ? 'je monte' : 'je baisse'} la lumière…`;
     return `${nom} : ${VERBE[action] || action}…`;
   }
 
@@ -369,8 +370,20 @@ export class Maison {
           if (d !== 'media_player') return { ok: false, info: `${e.nom} n'a pas de volume.` };
           await svc('media_player', 'volume_set', { volume_level: Math.max(0, Math.min(100, num(valeur, 30))) / 100 }); return { ok: true, info: await apres() };
         case 'volume_plus': case 'volume_moins': {
-          if (d !== 'media_player') return { ok: false, info: `${e.nom} n'a pas de volume.` };
           const n = Math.max(1, Math.min(10, Math.round(num(valeur, 2))));
+          // « Baisse un peu » la lumière (journal du 29/11/26, 15h28:57 : volume_moins demandé sur la grande lumière du salon,
+          // réponse « n'a pas de volume ») : sur une lumière, c'est sa luminosité qui monte ou baisse, de 10 % par cran.
+          if (d === 'light') {
+            if (e.a.supported_color_modes && e.a.supported_color_modes.every((m) => m === 'onoff')) return { ok: false, info: `${e.nom} est branchée sur une prise : on peut seulement l'allumer ou l'éteindre, pas baisser ni monter sa luminosité.` };
+            const x = await this._etatDe(id, signal).catch(() => null);
+            const allumee = x ? x.state === 'on' : e.etat === 'on';
+            if (!allumee && action === 'volume_moins') return { ok: false, info: `${e.nom} est éteinte : il n'y a rien à baisser.` };
+            const b = x && x.attributes && x.attributes.brightness != null ? x.attributes.brightness : e.a.brightness;
+            const avant = !allumee ? 0 : b != null ? Math.round(b / 2.55) : 100;
+            await svc('light', 'turn_on', { brightness_pct: Math.max(5, Math.min(100, avant + (action === 'volume_plus' ? 10 : -10) * n)) });
+            return { ok: true, info: await apres() };
+          }
+          if (d !== 'media_player') return { ok: false, info: `${e.nom} n'a pas de volume.` };
           for (let i = 0; i < n; i++) { await svc('media_player', action === 'volume_plus' ? 'volume_up' : 'volume_down'); await sleep(250); }
           return { ok: true, info: await apres() };
         }
