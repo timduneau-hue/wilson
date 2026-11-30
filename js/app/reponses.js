@@ -142,6 +142,10 @@ export class ReponsesMethodes {
     if (this.state !== 'conversation' || this.mode !== 'live' || !this.brain.open || this.paused || this.netWait || this.phone) return;
     if (occupe || this._apresOutil || this._liveTurn || this.audio.playing || this.voice.speaking || this._aDireEnCours(now)) return;
     if (this.crm && this.crm.pending) return;                                    // il doit d'abord répondre à la relecture
+    // Journal du 30/11/26, 11h32, 13h18 et 15h08 (téléphone, en voiture) : posée pendant une recherche du CRM lancée en
+    // arrière-plan (« Je cherche. ») ; la réponse attendue arrivait par-dessus, Google coupait, et la question était redite
+    // avec la réponse. Une recherche en cours (CRM, e-mails, question difficile) : la question attend.
+    if ((this._analyses && this._analyses.size) || (this._searches && this._searches.size)) return;
     if (!R || !this._heardAt || this._heardAt < (this._convAt || 0) || R.at < this._heardAt || this._parleDepuis) return;
     if (/\?\s*[»"]?\s*$/.test(R.texte)) return;                                 // Wilson attend sa réponse (« Oui ? », « Lequel ? »)
     const calme = now - Math.max(this.playEndAt || 0, R.at, this._heardAt);
@@ -235,7 +239,12 @@ export class ReponsesMethodes {
       this._motsBase = { cle, mots: VP.motsDe([...S, ...fiches, this.memoire.pourConsigne() || ''].join(' \n ')) };
     }
     const mots = new Set(this._motsBase.mots);
-    for (const w of VP.motsDe((this._heard || []).map((h) => h.text).join(' ') + ' ' + String(this.brain.inText || ''))) mots.add(w);
+    const dit = (this._heard || []).map((h) => h.text).join(' ') + ' ' + String(this.brain.inText || '');
+    for (const w of VP.motsDe(dit)) mots.add(w);
+    // Un nom coupé en deux par la transcription (journal du 30/11/26, 13h34 : un nom comme « Bonvoisin » entendu « bon voisin ») : deux
+    // mots qui se suivent dans ce qu'il a dit comptent aussi collés.
+    const L = VP.plat(dit).split(/[^a-z0-9]+/).filter(Boolean);
+    for (let i = 0; i + 1 < L.length; i++) if (L[i].length + L[i + 1].length >= 5) mots.add(L[i] + L[i + 1]);
     return mots;
   }
   _vvRetenir(vv, pourquoi) {
