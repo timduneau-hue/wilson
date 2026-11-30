@@ -140,6 +140,14 @@ export class CrmMethodes {
         return { info: r.dire, dire: r.ok ? `J'affiche l'itinéraire vers ${r.target.societe} : appuie sur le bouton bleu.` : null };
       }
       case 'appeler': {
+        // Journal du 30/11/26, 10h31 (téléphone, en voiture) : « Appelle mon prochain rendez-vous » → « prochain rendez-vous »
+        // cherché comme un nom de client, et trois clients sans rapport proposés. Comme pour le guidage : l'appli prend le
+        // prochain rendez-vous du jour dans le CRM, et la personne de ce rendez-vous.
+        if (!(a.repertoire === true || a.repertoire === 'true')) {
+          const PR = await this._prochainRdvDemande(a, signal, heard);
+          if (PR && PR.dire) return { info: "Il n'a plus de rendez-vous aujourd'hui dans le CRM après l'heure qu'il est : dis-le-lui en une phrase et demande-lui qui il veut appeler. N'appelle personne d'autre.", dire: "Je ne vois plus de rendez-vous aujourd'hui dans ton CRM : qui veux-tu appeler ?" };
+          if (PR) a = { ...a, client: PR.client, contact: PR.contact || '' };
+        }
         const r = await C.callTarget(a, signal);
         if (r.ok) this.showCall(r.target);
         return { info: r.dire, dire: r.ok ? `J'affiche le numéro de ${r.target.nom} : appuie sur le bouton vert.` : null };
@@ -461,7 +469,7 @@ export class CrmMethodes {
     if (!parClient && client && (n(client).includes(n(p.societe)) || n(p.societe).includes(n(client)))) return null;   // déjà le bon
     this.log(`Itinéraire : « ${(phrase || client).slice(0, 80)} » → son prochain rendez-vous, ${p.heure} ${p.societe}${client && !parClient ? ` (pas « ${client} »)` : ''}${quitte ? ` ; il sort de celui de ${quitte.heure} (${quitte.societe}) : relié à la voiture après son début` : ''}`, true);
     // + la personne du rendez-vous (remarque du 23/11/26) : le guidage va à SON adresse (une agence), pas au siège de la société
-    return { client: p.societe, cle: p.cle || '' };
+    return { client: p.societe, cle: p.cle || '', contact: p.contact || '' };
   }
 
   // Journal du 06/11/26, 08h43:18 et 08h45:13 : guidage vers Lebre lancé deux fois sans qu'il le demande (il avait seulement

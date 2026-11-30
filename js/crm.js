@@ -593,7 +593,9 @@ export class Crm {
     const qui = e ? `${e.societe}${e.contact ? ' (' + e.contact + ')' : ''}` : '';
     if (type === 'tache') {
       // sans jour dit, on demande (avant : rappel mis à aujourd'hui d'office, journal du 25/10/26)
-      if (!String(a.date || '').trim()) return { ok: false, dire: 'Il manque le jour du rappel : demande-lui pour quand (aujourd\'hui, demain, un jour précis), sans rien préparer.' };
+      // Journal du 30/11/26, 13h34 : le client trouvé n'était pas dans ce message ; Wilson a dit le nom de la personne (entendu
+      // en deux mots), le verrou de vérité l'a cru inventé et lui a fait dire « Pardon, je me suis trompé ».
+      if (!String(a.date || '').trim()) return { ok: false, dire: `Il manque le jour du rappel${qui ? ` (tâche pour ${qui})` : ''} : demande-lui pour quand (aujourd'hui, demain, un jour précis), sans rien préparer.` };
       const d = parseJour(a.date);
       if (!d) return { ok: false, dire: `Je ne comprends pas la date « ${a.date} » : demande-lui le jour du rappel.` };
       p.date = frDate(d); p.relu = `Tâche pour le ${jourDit(d)}${qui ? ', ' + qui : ''} : « ${texte} ».`;
@@ -808,15 +810,42 @@ export class Crm {
   // ---- appeler (C4) ----
   async callTarget({ client = '', contact = '', repertoire = false } = {}, signal) {
     const perso = repertoire === true || repertoire === 'true';
-    if (perso || (estProche(client) && !String(contact || '').trim())) return this._appelRepertoire(String(client || '').trim() || String(contact || '').trim());
+    if (perso || (estProche(client) && !String(contact || '').trim())) {
+      const nom = String(client || '').trim() || String(contact || '').trim(), R = this._appelRepertoire(nom);
+      // Journal du 30/11/26, 15h08 (téléphone, en voiture) : « Appelle » + prénom et nom → cherché seulement dans le répertoire
+      // du téléphone (pas lisible), « il n'est pas dans le CRM » ; « Si si, il est dans le CRM » : c'était un contact d'un
+      // client. Pas trouvé dans le répertoire (ou répertoire pas lisible) et un prénom + nom qui désigne à coup sûr un contact
+      // du CRM : c'est lui qui est appelé, et Wilson dit chez quel client il l'a trouvé. Un proche (« papi ») : jamais.
+      if (R.ok || !R.absent || estProche(nom)) return R;
+      const P = this._personneDuCrm(nom);
+      if (!P) return R;
+      if (String(P.contact.tel || '').replace(/\D/g, '').length < 9) {
+        this.log(`appeler : « ${nom} » absent du répertoire ; c'est ${P.contact.nom} (${P.g.societe}) dans le CRM, mais sans numéro`);
+        return { ok: false, dire: `Ce n'est pas quelqu'un de son répertoire : c'est ${P.contact.nom}, un contact du CRM chez ${P.g.societe}, mais le CRM n'a pas son numéro. Dis-le-lui simplement en une phrase.` };
+      }
+      this.log(`appeler : « ${nom} » ${R.absent === 'appli' ? 'pas cherché dans le répertoire (pas lisible ici)' : 'absent du répertoire du téléphone'}, mais c'est ${P.contact.nom} (${P.g.societe}) dans le CRM : je prends celui-là`);
+      const r = this._appelSoc(this._socDeGroupe(P.g), P.contact.nom, null);
+      if (r.ok) r.dire = `Ce n'est pas quelqu'un de son répertoire : c'est un contact du CRM, ${r.target.nom} chez ${r.target.societe}. Dis-le-lui en quelques mots (pour qu'il puisse te corriger), puis : ${r.dire}`;
+      return r;
+    }
     const Q = await this._qui(client, signal);
     if (Q.dire) return { ok: false, dire: Q.dire };
-    const S = Q.soc, e = { societe: S.societe, cle: (S.principal || {}).cle || '', contact: (S.principal || {}).nom || '' };
+    return this._appelSoc(Q.soc, contact, Q);
+  }
+  // Un prénom + un nom qui désignent sans hésiter une seule personne de l'annuaire du CRM (pas une société), ou null.
+  _personneDuCrm(nom) {
+    const A = this.annuaire;
+    if (!A || !A.pret || motsNom(nom).length < 2) return null;
+    const r = A.choisir(nom);
+    return r.un && r.sur && r.un.contact && r.un.score >= 0.85 ? { g: r.un.g, contact: r.un.contact } : null;
+  }
+  _appelSoc(S, contact, Q) {
+    const e = { societe: S.societe, cle: (S.principal || {}).cle || '', contact: (S.principal || {}).nom || '' };
     const cs = S.contacts.filter((c) => c.tel && String(c.tel).replace(/\D/g, '').length >= 9);
     let c = null;
     if (contact) c = personneParmi(cs, contact).contact || null;
     if (c && this.dernier && this.dernier.soc.societe === S.societe) this.dernier.contact = c;
-    if (!c && Q.contact) c = cs.find((x) => x.cle === Q.contact.cle) || null;      // la personne par laquelle il a désigné le client
+    if (!c && Q && Q.contact) c = cs.find((x) => x.cle === Q.contact.cle) || null;      // la personne par laquelle il a désigné le client
     if (!c) c = cs.find((x) => x.nom === e.contact) || cs[0];
     if (!c) return { ok: false, dire: `Le CRM n'a pas de numéro pour ${e.societe}. Dis-le simplement.` };
     const tel = String(c.tel).replace(/[^\d+]/g, '');
@@ -843,8 +872,11 @@ export class Crm {
     const R = this._repertoire(nom);
     if (!R) {
       const vieille = typeof window !== 'undefined' && !!window.WilsonAndroid;
-      this.log(`appeler : « ${nom} » est dans son répertoire, pas un client — ${vieille ? 'appli du téléphone pas encore à jour' : 'pas d\'appli du téléphone ici'} : rien cherché`);
-      return { ok: false, dire: `« ${nom} » n'est pas un client : c'est quelqu'un du répertoire de son téléphone. ${vieille ? 'La nouvelle version de l\'appli du téléphone, qui sait lire ses contacts, n\'est pas encore installée (elle s\'installe toute seule bientôt)' : 'Tu ne peux appeler les contacts de son téléphone que depuis l\'appli Wilson du téléphone, pas d\'ici'}. Dis-le-lui simplement en une phrase, sans proposer de client.` };
+      // Journal du 30/11/26, 15h08-15h11 : « bientôt » ne lui disait pas quand ; « Ah bon, je croyais que c'était fait ».
+      // L'appli 9 était téléchargée depuis 13h18, mais elle ne s'installe que Wilson en veille hors de la voiture.
+      let prete = false; try { prete = vieille && typeof window.WilsonAndroid.majPrete === 'function' && !!window.WilsonAndroid.majPrete(); } catch (_) { prete = false; }
+      this.log(`appeler : « ${nom} » est dans son répertoire, pas un client — ${vieille ? `appli du téléphone pas encore à jour${prete ? ' (nouvelle version téléchargée, pas encore installée)' : ''}` : 'pas d\'appli du téléphone ici'} : rien cherché`);
+      return { ok: false, absent: 'appli', dire: `« ${nom} » n'est pas un client : c'est quelqu'un du répertoire de son téléphone. ${!vieille ? 'Tu ne peux appeler les contacts de son téléphone que depuis l\'appli Wilson du téléphone, pas d\'ici' : prete ? 'La nouvelle version de l\'appli du téléphone, qui sait lire ses contacts, est déjà téléchargée : elle s\'installera toute seule la prochaine fois qu\'il ouvrira Wilson sur son téléphone hors de la voiture (jamais en voiture)' : 'La nouvelle version de l\'appli du téléphone, qui sait lire ses contacts, n\'est pas encore installée (elle s\'installe toute seule bientôt)'}. Dis-le-lui simplement en une phrase, sans proposer de client.` };
     }
     if (R.erreur) {
       this.log(`appeler : répertoire du téléphone illisible (${String(R.erreur).slice(0, 80)})`);
@@ -859,7 +891,7 @@ export class Crm {
     if (exact.length === 1) L = exact;
     if (!L.length) {
       this.log(`appeler : personne pour « ${nom} » dans le répertoire du téléphone`);
-      return { ok: false, dire: `Personne au nom de « ${nom} » dans le répertoire de son téléphone. Dis-le-lui en une phrase et demande-lui sous quel nom il l'a enregistré ; ne propose aucun client.` };
+      return { ok: false, absent: 'repertoire', dire: `Personne au nom de « ${nom} » dans le répertoire de son téléphone. Dis-le-lui en une phrase et demande-lui sous quel nom il l'a enregistré ; ne propose aucun client.` };
     }
     if (L.length > 1) {
       this.log(`appeler : ${L.length} contacts du répertoire possibles pour « ${nom} » — je demande lequel`);

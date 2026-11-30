@@ -259,6 +259,7 @@ export class EcoMethodes {
           + ` (${out.model}, réflexion ${out.think || 'par défaut'}${out.hedged ? ', relancée' : ''}${tSearch ? `, recherche ${((tAll - tSearch) / 1000).toFixed(1)} s${last.hedged ? ' relancée' : ''}` : ''}, phrase de ${req.audio ? (req.audio.length / 16000).toFixed(1) + ' s' : '—'})`);
         const mesure = timing; timing = () => { logTiming(); mesure(); };
         this.memory.addExchange(out.entendu, said, this.famille._parle());
+        if (out.entendu) this.questions.entendu(out.entendu, conv);              // « laisse tomber » : sa réponse (30/11/26)
         this.famille.dit(said); this.questions.dit(said, conv);
         this._lastReply = said;
         if (this.settings.subtitles || this.car) $('subtitle').textContent = said.slice(0, 220);

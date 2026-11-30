@@ -17,9 +17,11 @@ const ecrire = ecrireLocal;   // W18 : un échec est noté au journal (js/stocka
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set('le la les de du des un une et a au aux en est son sa ses mon ma mes ton ta tes il elle on qui que je tu nous vous ils elles ce cette pour par sur dans avec pas quand quoi comment est-ce'.split(' '));
 const mots = (s) => norm(s).split(' ').filter((w) => w.length > 2 && !STOP.has(w));
+// « Laisse tomber », « oublie ça », « pas la peine », « plus en entendre parler », « on ne change rien » (sur le texte normalisé)
+const NE_PLUS = /\b(laisse[rz]? tomber|laisse[rz]? (ca|cela) de cote|(c est )?(meme )?pas la peine|plus en entendre parler|(je )?veux plus en entendre|n en parle(z)? plus|on n en parle plus|on oublie|oublie (ca|cela|cette|la question|l histoire)|on (ne )?change rien|(ne )?me la (re)?pose(z)? plus|arrete(z)? (avec|de me la))\b/;
 
 export const QUESTION_TOOL = { name: 'repondre_question', behavior: 'BLOCKING',
-  description: "Timothée vient de répondre à la question de Claude que tu lui as posée (elle est dans tes consignes, avec son id) : id = l'id de la question, reponse = sa réponse, mise au propre, sans rien inventer ni trop résumer. Seulement Timothée. S'il dit « plus tard » ou ne veut pas répondre, n'appelle pas cet outil.",
+  description: "Timothée vient de répondre à la question de Claude que tu lui as posée (elle est dans tes consignes, avec son id) : id = l'id de la question, reponse = sa réponse, mise au propre, sans rien inventer ni trop résumer. Seulement Timothée. S'il dit seulement « plus tard », n'appelle pas cet outil. S'il ne veut plus qu'on la lui pose (« laisse tomber », « oublie », « pas la peine », « on ne change rien »), appelle-le avec reponse = ses mots : c'est sa réponse, elle ne sera plus posée.",
   parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, reponse: { type: 'STRING' } }, required: ['id', 'reponse'] } };
 
 export class Questions {
@@ -71,9 +73,9 @@ export class Questions {
       this.enCours = { id: q.id, question: q.question, conv, posee: false };
     }
     const repondre = mode === 'live' ? `S'il répond, appelle repondre_question (id « ${q.id} ») avec sa réponse, puis remercie-le en quelques mots.` : 'S\'il répond, remercie-le simplement : sa réponse sera transmise.';
-    if (this.enCours.posee) return `Tu as posé à Timothée cette question de Claude : « ${q.question} ». ${repondre} S'il ne veut pas répondre maintenant, n'insiste pas : tu la lui reposeras plus tard.`;
+    if (this.enCours.posee) return `Tu as posé à Timothée cette question de Claude : « ${q.question} ». ${repondre} S'il dit « plus tard », n'insiste pas : tu la lui reposeras plus tard. S'il dit « laisse tomber », « oublie » ou « pas la peine », c'est sa réponse : elle ne sera plus posée ; ne dis jamais que tu la reposeras.`;
     return `Une question de Claude pour Timothée (Claude prépare tes mises à jour toutes les heures ; il a besoin de sa réponse pour la prochaine) : « ${q.question} »${q.pourquoi ? ` (pourquoi il demande : ${q.pourquoi})` : ''}.
-Pose-la UNE fois, à un moment naturel : quand sa demande est réglée, jamais à la place d'une réponse ni au milieu d'une recherche${voiture ? ', en une phrase courte (il conduit)' : ''}. Commence par « Au fait, Claude m'a demandé de te poser une question pour ma prochaine mise à jour : … ». ${repondre} S'il dit « plus tard » ou ne veut pas répondre, n'insiste pas. Ne la pose à personne d'autre que Timothée.`;
+Pose-la UNE fois, à un moment naturel : quand sa demande est réglée, jamais à la place d'une réponse ni au milieu d'une recherche${voiture ? ', en une phrase courte (il conduit)' : ''}. Commence par « Au fait, Claude m'a demandé de te poser une question pour ma prochaine mise à jour : … ». ${repondre} S'il dit « plus tard », n'insiste pas ; s'il dit « laisse tomber », « oublie » ou « pas la peine », c'est sa réponse : ne dis jamais que tu la reposeras. Ne la pose à personne d'autre que Timothée.`;
   }
 
   // Ce que Wilson vient de dire : a-t-il posé la question ? (une bonne part de ses mots, ou « Claude » + « question »)
@@ -86,6 +88,23 @@ Pose-la UNE fois, à un moment naturel : quand sa demande est réglée, jamais �
       e.ecoute = !!((a.audio && a.audio.playing) || (a.voice && a.voice.speaking));   // encore en train d'être dite
       this.log(`Question de Claude posée à Timothée [${e.id}] : « ${e.question} »`);
     }
+  }
+  // Remarque de Timothée du 30/11/26, 11h33 (« j'ai posé deux fois de suite la même question ») ; journal du 30/11/26 : à
+  // 09h26 « Non non, laisse tomber », « c'est même pas la peine de reposer plus tard », à 11h33 « Oublie ça l'histoire du
+  // lustre… on garde tel que c'est », à 13h19 « Plus en entendre parler » ; rien n'était rangé comme réponse (Gemini
+  // n'appelait pas repondre_question) et la question est revenue à 11h32, 13h18 et 15h08. Sa phrase juste après la question
+  // (ou une phrase qui en reprend un mot) dit qu'il ne veut plus en entendre parler → c'est sa réponse, rangée tout de suite.
+  entendu(texte, conv) {
+    const e = this.enCours; if (!e || !e.posee || e.conv !== conv || !texte) return false;
+    const F = this.app && this.app.famille;
+    if (F && typeof F._parle === 'function' && norm(F._parle()) !== norm(PROPRIO)) return false;   // seul Timothée répond
+    e.apres = (e.apres || 0) + 1;
+    if (Date.now() - (e.poseeAt || 0) > 5 * 60000 || !NE_PLUS.test(norm(texte))) return false;
+    const qm = new Set(mots(e.question));
+    if (e.apres > 1 && !mots(texte).some((m) => qm.has(m))) return false;
+    this.log(`Question de Claude [${e.id}] : il ne veut plus en entendre parler (« ${String(texte).slice(0, 160)} ») : c'est sa réponse, je ne la reposerai pas`);
+    this.repondre(e.id, `Il ne veut plus qu'on lui pose cette question : « ${String(texte).replace(/\s+/g, ' ').trim().slice(0, 300)} »`, 'refusée').catch(() => {});
+    return true;
   }
   // Sa voix est allée au bout (fin du son du direct, ou de la voix du mode économique) : la question a été entendue.
   finiDeParler() { if (this.enCours && this.enCours.ecoute) this.enCours.ecoute = false; }

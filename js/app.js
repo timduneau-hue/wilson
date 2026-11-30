@@ -38,7 +38,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.45.37';
+const VERSION = '1.45.38';
 
 class App {
   constructor() {
@@ -1053,7 +1053,7 @@ class App {
       const vv = this._protocole && this._vv && this._vv.n === this._turnN - 1 ? this._vv : null;
       if (vv && this._vvFin(vv, user, wilson) === 'jete') {
         this._liveTurn = null;
-        if (user) { this.log(`Entendu : « ${user.slice(0, 600)} »`, true); (this._entendus = this._entendus || []).push(user); this._entendus.splice(0, this._entendus.length - 6); this._parleDepuis = true; }
+        if (user) { this.log(`Entendu : « ${user.slice(0, 600)} »`, true); (this._entendus = this._entendus || []).push(user); this._entendus.splice(0, this._entendus.length - 6); this._parleDepuis = true; this.questions.entendu(user, this.convId); }
         if (user) this.memory.addExchange(user, '', this.famille._parle());
         $('subtitle').textContent = '';
         return;
@@ -1083,6 +1083,7 @@ class App {
       // dite en le regardant (R1). Le toucher et les boutons gardent leurs 30 s.
       if (wilson && /^outil/.test(this._permisPour || '') && (this._outilRepAt || 0) >= (this._permisDepuis || 0) && !(this._searches && this._searches.size) && !(this._analyses && this._analyses.size)) this._permisJusqua = 0;
       if (user) this.log(`Entendu : « ${user.slice(0, 600)} »`, true);
+      if (user) this.questions.entendu(user, this.convId);                        // « laisse tomber » : sa réponse (30/11/26)
       const imgs = this._imgN || 0, T = this._liveTurn; this._imgN = 0;
       if (T && wilson) {
         const s = T.delay;
