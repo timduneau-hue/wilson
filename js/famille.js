@@ -6,6 +6,7 @@
 // sans script à jour, ils restent sur cet appareil.
 
 import { ecrireLocal } from './stockage.js';
+import { enLigne } from './en-ligne.js';
 import { OreilleGarde, NOMS, URGENT } from './garde.js';
 import { deviceName } from './remote.js';
 import { joliNom } from './qui.js';
@@ -168,7 +169,7 @@ export class Famille {
   tick(now = performance.now()) {
     const A = this.app, v = A.vision;
     const periode = this.telephone ? 180000 : 60000;
-    if (A.remote && A.remote.on && now - this._lireAt > periode && navigator.onLine) this.synchroniser().catch(() => {});
+    if (A.remote && A.remote.on && now - this._lireAt > periode && enLigne()) this.synchroniser().catch(() => {});
     // G1 : garde automatique (tablette seulement : un téléphone ne voit jamais personne, il est dans une poche).
     // Garde automatique : tablette du salon seulement (un téléphone est dans une poche, un PC peut être au bureau).
     if (this.coupee) { if (this.garde.on) this._finGarde('la garde est coupée'); else if (this.oreille.on) this.oreille.stop(); }

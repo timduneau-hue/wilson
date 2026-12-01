@@ -1,6 +1,7 @@
 // Wilson — constantes et petites fonctions partagées par js/app.js et les méthodes rangées dans js/app/.
 // Déplacées telles quelles de js/app.js le 24/11/26 (aucun changement de comportement).
 import * as VP from '../voiture.js';
+import { enLigne } from '../en-ligne.js';
 
 const hhmm = (t) => { const d = new Date(t); return `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`; };
 
@@ -190,7 +191,7 @@ function shorten(m) { m = (m || 'erreur inconnue').replace(/\s+/g, ' ').trim(); 
 
 // Erreur de réseau (pas de couverture, réseau trop faible) plutôt qu'un refus de Google : on attend le réseau (C8).
 function isNetErr(e) {
-  if (!navigator.onLine) return true;
+  if (!enLigne()) return true;                     // Android peut dire « hors ligne » à tort (01/12/26)
   const m = String((e && e.message) || e || '');
   return (e && e.code === 1006) || /code 1006|Délai de connexion|Failed to fetch|NetworkError|Load failed|network|ERR_INTERNET|ERR_NAME|ERR_CONNECTION|ERR_TIMED_OUT|Jeton refusé \(0\)/i.test(m);
 }

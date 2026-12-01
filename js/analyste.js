@@ -7,6 +7,7 @@
 // Pas de limite de temps courte : 10 min au plus ; réseau coupé → il attend le réseau et reprend l'étape.
 
 import { cleanKey } from './brain.js';
+import { enLigne } from './en-ligne.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 // Modèles gratuits, du plus réfléchi au plus disponible (les quotas gratuits sont par modèle).
@@ -82,7 +83,7 @@ const sleep = (ms, signal) => new Promise((ok, ko) => {
   const t = setTimeout(ok, ms);
   if (signal) signal.addEventListener('abort', () => { clearTimeout(t); const e = new Error('Annulé'); e.name = 'AbortError'; ko(e); }, { once: true });
 });
-const netErr = (e) => !navigator.onLine || (e && (e.name === 'TypeError' || e.network)) || /Failed to fetch|NetworkError|Load failed|network/i.test(String((e && e.message) || ''));
+const netErr = (e) => !enLigne() || (e && (e.name === 'TypeError' || e.network)) || /Failed to fetch|NetworkError|Load failed|network/i.test(String((e && e.message) || ''));
 
 export class Analyste {
   // ask(payload, signal) : question au CRM (par le script de Timothée) ; log(m) : journal.

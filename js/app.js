@@ -13,6 +13,7 @@ import { SettingsSync, LOCAL_ONLY, takeSettingsFromHash, importerLienChiffre, me
 import { Voice } from './voice.js';
 import { EcoBrain, ecoFormat, sentenceCut, sayable, warmUp } from './eco.js';
 import { RemoteLog, deviceName } from './remote.js';
+import { enLigne, horsLigneFaux, verifierReseau, reseauVu } from './en-ligne.js';
 import { Oreille, nomDit } from './oreille.js';
 import { Crm, CRM_TOOLS, CRM_TOOL_NAMES, pourGemini, netErr, parseJour } from './crm.js';
 import { Maison, MAISON_TOOLS, MAISON_TOOL_NAMES } from './maison.js';
@@ -38,7 +39,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.46.1';
+const VERSION = '1.46.2';
 
 class App {
   constructor() {
@@ -157,7 +158,7 @@ class App {
     const now = Date.now(), s = this.settings, L = [], b = this.battery, r = this.remote;
     const min = (t) => Math.round((now - t) / 60000);
     L.push({ libelle: 'Version', valeur: `${VERSION}${this.swReg && this.swReg.waiting ? ' (une mise à jour attend le redémarrage)' : ''}`, etat: 'ok' });
-    L.push({ libelle: 'Réseau', valeur: this.netWait ? `COUPURE depuis ${Math.round((now - this.netWait.since) / 1000)} s (${this.netWait.why})` : navigator.onLine ? 'en ligne' : 'hors ligne', etat: this.netWait || !navigator.onLine ? 'ko' : 'ok' });
+    L.push({ libelle: 'Réseau', valeur: this.netWait ? `COUPURE depuis ${Math.round((now - this.netWait.since) / 1000)} s (${this.netWait.why})` : navigator.onLine ? 'en ligne' : horsLigneFaux() ? 'hors ligne selon Android, mais Google répond' : 'hors ligne', etat: this.netWait || !enLigne() ? 'ko' : 'ok' });
     if (r && r.on) L.push({ libelle: 'Journal à distance', valeur: r.fails ? `${r.fails} envoi(s) raté(s) de suite` : r.sentAt ? `dernier envoi il y a ${min(r.sentAt)} min` : 'pas encore envoyé', etat: r.fails > 2 ? 'ko' : r.fails || (r.sentAt && min(r.sentAt) > 15) ? 'warn' : 'ok' });
     else L.push({ libelle: 'Journal à distance', valeur: 'non relié au script', etat: 'warn' });
     if (r && r.on && this.sync) L.push({ libelle: 'Réglages communs', valeur: this.sync.state || 'pas encore synchronisés', etat: /erreur|impossible|refus/i.test(this.sync.state || '') ? 'ko' : 'ok' });
@@ -187,7 +188,7 @@ class App {
       'Réponses du direct': this.brain.proactive === false ? 'répond à tout ce qu\'il entend (proactivité coupée)' : 'Gemini choisit à quoi répondre (réglage refusé par le modèle)',
       'Photos': `seulement à la demande — ${this._photos || 0} prise(s) depuis le démarrage`,
       'Batterie': b ? `${Math.round(b.level * 100)} %${b.charging ? ', branchée' : ', NON branchée'}` : '—',
-      'Réseau': `${navigator.onLine ? 'en ligne' : 'hors ligne'}${this.netWait ? `, COUPURE en cours depuis ${Math.round((now - this.netWait.since) / 1000)} s (${this.netWait.why})` : ''}${this.phone ? ', appel téléphonique en cours' : ''}`,
+      'Réseau': `${navigator.onLine ? 'en ligne' : horsLigneFaux() ? 'hors ligne selon Android, mais Google répond' : 'hors ligne'}${this.netWait ? `, COUPURE en cours depuis ${Math.round((now - this.netWait.since) / 1000)} s (${this.netWait.why})` : ''}${this.phone ? ', appel téléphonique en cours' : ''}`,
       'Claude (PC de la maison)': this.claude ? this.claude.etatDit() : '—',
       'Recherche Internet': this.remote.on ? `Tavily par le script${this._searchState ? ' — dernière : ' + this._searchState : ''}` : 'Gemini seulement (pas de script)',
       'Mode économique': `${e.modelUsed || '—'}, réflexion ${e.thinking ?? 'par défaut'}${e.noSchema ? ', sans schéma' : ''}${e.noSearch ? ', sans recherche' : ''}, ${e.recent()} requête(s) dans la dernière minute`,
@@ -743,9 +744,18 @@ class App {
     if (this.outils && this.outils.sonne) this.outils._arreterSonnerie();
     if (this.state === 'eveil' || this.state === 'conversation') return;
     if (this.phone) { if (reason === 'toucher') this.badge('Appel en cours : je ne t\'entends pas pendant l\'appel', 5000); return; }
-    if (reason === 'message' && (!navigator.onLine || !this.settings.apiKey)) return;   // un message à remettre attendra (7 sexies, M3)
+    if (reason === 'message' && (!enLigne() || !this.settings.apiKey)) return;   // un message à remettre attendra (7 sexies, M3)
     if (!this.settings.apiKey) { this.ui.showWelcome(); return; }
-    if (!navigator.onLine) {
+    // Remarque du 01/12/26 (tablette : « pas de réseau » alors qu'il y en a, onglet État « hors ligne ») : Android peut dire
+    // « hors ligne » à tort. Avant de le croire, on demande à Google (4 s au plus, une fois toutes les 10 s si ça rate).
+    if (!navigator.onLine && !enLigne()) {
+      if (this._verifReseau) return;
+      this._verifReseau = true;
+      let ok = false; try { ok = await verifierReseau(); } finally { this._verifReseau = false; }
+      if (this.state === 'eveil' || this.state === 'conversation') return;
+      if (ok) this.log('Android dit « hors ligne », mais Google répond : je continue');
+    }
+    if (!enLigne()) {
       // Sans réseau (C8) : il le dit (voix du téléphone, sans Internet), et la phrase qui l'a réveillé part au retour du réseau.
       this.face.setEmotion('confus', 3000); this.badge("Pas d'Internet : je te réponds dès qu'il revient", 6000);
       const pcm = this._wakePcm || (reason === 'prenom' ? this.audio.recent(4000) : null); this._wakePcm = null;
@@ -818,6 +828,7 @@ class App {
       this.mode = null; this.setState('veille'); return;
     }
     if (this.convId !== myConv || this.state !== 'eveil') { this.brain.close(); return; }   // arrêtée pendant la connexion (appel…)
+    reseauVu();                                                        // Google a répondu : le réseau marche (01/12/26)
     this.log(`Conversation ouverte (${reason})`);
     this.setState('conversation');
     // Envoi du tampon (la phrase avec « Wilson ») puis passage au direct.
@@ -1312,8 +1323,13 @@ class App {
     s.on('network', (on) => {
       this.log(on ? 'Téléphone de nouveau en ligne' : 'Téléphone hors ligne');
       if (!on) {
-        this.badge('Plus de réseau', 6000); this.face.setEmotion('confus', 3000);
-        if (this.state === 'conversation') this._netLost('hors ligne');      // la discussion attend le réseau (C8)
+        // 01/12/26 : Android peut dire « hors ligne » à tort ; on demande d'abord à Google (vraiment, même avec une preuve récente).
+        verifierReseau({ forcer: true }).then((ok) => {
+          if (navigator.onLine) return;                                     // revenu entre-temps
+          if (ok) { this.log('Android dit « hors ligne », mais Google répond : je continue'); return; }
+          this.badge('Plus de réseau', 6000); this.face.setEmotion('confus', 3000);
+          if (this.state === 'conversation') this._netLost('hors ligne');    // la discussion attend le réseau (C8)
+        });
         return;
       }
       if (this.netWait) this._netSchedule(300);
