@@ -8,6 +8,7 @@
 // Timothée dans les réglages (jamais dans le dépôt). Le mode économique garde la voie simple : la phrase est envoyée à
 // l'assistant de Home Assistant (dire()).
 
+import { enLigne } from './en-ligne.js';
 const ACTIONS = ['allumer', 'eteindre', 'basculer', 'luminosite', 'volume', 'volume_plus', 'volume_moins', 'muet', 'son',
   'lecture', 'pause', 'stop', 'suivant', 'precedent', 'appli', 'radio', 'source', 'clignoter', 'temperature'];
 
@@ -62,7 +63,7 @@ export const ESSAIE = " (si on te demande d'agir dessus, appelle QUAND MÊME mai
 // Quand tous les appareils de la maison sont injoignables en même temps, c'est Home Assistant, pas chaque appareil.
 export const HA_SANS_RESEAU = "Tous les appareils de la maison sont injoignables en même temps alors que Home Assistant répond : ce ne sont pas les appareils, c'est Home Assistant qui a perdu le réseau de la maison. L'ordinateur de la maison le répare tout seul en moins de 15 minutes ; si ça dure, il faut rebrancher le câble réseau de la machine virtuelle Home Assistant (VirtualBox, Périphériques, Réseau). Dis-le-lui simplement, sans parler de chaque appareil.";
 const SERVICE_MS = 25000;
-const netErr = (e) => !navigator.onLine || (e && e.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed/i.test(String((e && e.message) || ''));
+const netErr = (e) => !enLigne() || (e && e.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed/i.test(String((e && e.message) || ''));
 const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9+]+/g, ' ').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

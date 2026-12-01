@@ -3,6 +3,7 @@
 import { deviceName } from '../remote.js';
 import { Oreille } from '../oreille.js';
 import { netErr } from '../crm.js';
+import { enLigne } from '../en-ligne.js';
 import { VOITURE, NOM_DELAI_VOITURE_MS, NOM_DELAI_MAISON_MS, NOM_RELAIS_MS, NOM_SON_MAX_MS, huitK, PREVENIR_MS, $ } from './commun.js';
 
 export class VoitureMethodes {
@@ -66,7 +67,7 @@ export class VoitureMethodes {
     if (!this.settings.apiKey) return;
     // Sans réseau : jamais de réveil sur un simple candidat de l'oreille (presque toutes les phrases en sont, journal du
     // 04/11/26) ; en voiture, il le dit (une fois toutes les 5 min au plus) pour que Timothée sache qu'il ne l'entendra pas.
-    if (!navigator.onLine) { if (voiture && this.state === 'veille') this._prevenirNom('pas de réseau'); return; }
+    if (!enLigne()) { if (voiture && this.state === 'veille') this._prevenirNom('pas de réseau'); return; }
     // Économie (journal du 30/10/26 : 40 vérifications épuisées en 15 min de discussions en famille, plus rien ensuite) :
     // une seule vérification à la fois, chacune couvrant tout ce qui a été dit depuis la précédente ; et une réserve de 10
     // vérifications qui se recharge d'une toutes les 40 s (400 par jour au plus). L'attente de 3 s après un « non » est
@@ -196,7 +197,7 @@ export class VoitureMethodes {
   }
   // Presque reconnu (bruit, voix fatiguée…) : second avis de Gemini Flash-Lite sur la phrase, 20 fois par heure au plus.
   async _secondAvis(d) {
-    if (!(this.car || this._voitureBt) || this.state !== 'veille' || !navigator.onLine || !this.settings.apiKey) return;   // téléphone relié à la voiture aussi (04/11/26)
+    if (!(this.car || this._voitureBt) || this.state !== 'veille' || !enLigne() || !this.settings.apiKey) return;   // téléphone relié à la voiture aussi (04/11/26)
     const now = Date.now(); this._avis = (this._avis || []).filter((t) => now - t < 3600000);
     if (this._avis.length >= 20) return;
     this._avis.push(now);

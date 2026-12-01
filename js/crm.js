@@ -9,6 +9,7 @@
 
 import { Analyste } from './analyste.js';
 import { ecrireLocal } from './stockage.js';
+import { enLigne } from './en-ligne.js';
 import { Annuaire, personneParmi, motsNom, sim as simNom, nomDit, cleContact } from './annuaire.js';
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -43,7 +44,7 @@ export function nomNet(q) {
 const dansTexte = (texte, nom) => { const a = plat(texte).replace(/[^a-z0-9]+/g, ' '), b = plat(nom).replace(/[^a-z0-9]+/g, ' ').trim(); return !!b && (' ' + a + ' ').includes(' ' + b + ' '); };
 
 // Pas de réseau, ou réseau trop faible (C8) : la requête n'est pas partie.
-export const netErr = (e) => !navigator.onLine || (e && e.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed|network/i.test(String((e && e.message) || ''));
+export const netErr = (e) => !enLigne() || (e && e.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed|network/i.test(String((e && e.message) || ''));
 
 // « demain », « jeudi », « le 30 », « 30/10 », « 30 octobre », « dans 2 semaines »… → Date (minuit) ou null.
 // futur : une date sans année déjà passée est prise l'an prochain (tâche, rendez-vous) ; sinon dans le passé (compte rendu).
@@ -693,7 +694,7 @@ export class Crm {
   _saveQueue() { ecrireLocal(QUEUE_KEY, this.queue); }
   async flushQueue() {
     if (!this.queue.length || this._flushing || !this.on) return;
-    if (!navigator.onLine) { clearTimeout(this._qT); this._qT = setTimeout(() => this.flushQueue(), 30000); return; }
+    if (!enLigne()) { clearTimeout(this._qT); this._qT = setTimeout(() => this.flushQueue(), 30000); return; }
     this._flushing = true;
     try {
       while (this.queue.length) {

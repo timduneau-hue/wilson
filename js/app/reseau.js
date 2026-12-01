@@ -1,6 +1,7 @@
 // Wilson — méthodes de la classe App (js/app.js) : réseau coupé, reconnexion, phrase gardée pendant la coupure.
 // Rangées ici le 24/11/26, recopiées telles quelles ; js/app.js les ajoute à App.prototype (même « this », même comportement).
 import { OUTILS_VOITURE, $, shorten, isNetErr } from './commun.js';
+import { verifierReseau, reseauVu } from '../en-ligne.js';
 
 export class ReseauMethodes {
 
@@ -10,7 +11,7 @@ export class ReseauMethodes {
     const handle = this.brain.handle;
     this.brain.close(); this.brain.handle = handle;
     try {
-      await this._connectLive();
+      await this._connectLive(); reseauVu();
     } catch (e) {
       this.log('Reconnexion impossible : ' + e.message);
       this._reconnecting = false;
@@ -59,7 +60,8 @@ export class ReseauMethodes {
     const W = this.netWait; if (!W || W.busy || this.phone) return;
     if (Date.now() > W.until) return this._netGiveUp();
     W.n++;
-    if (!navigator.onLine) return this._netSchedule();            // toujours hors ligne : on attendra l'événement « en ligne »
+    // toujours hors ligne : on attendra l'événement « en ligne »… sauf si Google répond quand même (Android se trompe, 01/12/26)
+    if (!navigator.onLine && !(await verifierReseau())) return this._netSchedule();
     W.busy = true;
     try {
       if (W.start) {                                              // réveillé sans réseau : on redémarre la discussion avec sa phrase
