@@ -281,6 +281,13 @@ async def main():
         dt = time.time() - t0
         check('Tablette, discussion pas engagée (personne ne lui a parlé en le regardant) : veille après 3 s, comme avant', 2.6 <= dt <= 4.2, f'{dt:.1f} s')
         check('… et rien de permis sans regard', not await t.evaluate("wilson._reponsePermise()") and await t.evaluate("wilson._graceRegard()") == 3000)
+        # Remarque du 01/12/26 (bandeau blanc vide au-dessus de Wilson, au hasard) : page plus en plein écran (rechargement
+        # automatique) → redemandé au premier toucher, quel qu'il soit ; l'état de l'écran est noté au journal.
+        await t.evaluate("window.__fs = 0; document.documentElement.requestFullscreen = () => { window.__fs++; return Promise.resolve(); }; 0")
+        await t.mouse.click(8, 8); await t.wait_for_timeout(300)
+        await t.mouse.click(8, 8); await t.wait_for_timeout(300)
+        check('Bandeau blanc (01/12/26) : plus en plein écran → redemandé au toucher, une fois', await t.evaluate('window.__fs') == 1 and any('Plus en plein écran : je le redemande (toucher)' in l for l in tlogs), str(await t.evaluate('window.__fs')))
+        check("… état de l'écran noté au journal (plein écran ou non, barre visible)", any('Écran : PAS en plein écran (browser)' in l for l in tlogs))
         errs = [l for l in tlogs if 'PAGEERROR' in l]
         check('Aucune erreur JavaScript (tablette)', not errs, '; '.join(errs)[:300])
         await b.close()
