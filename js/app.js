@@ -38,7 +38,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.45.38';
+const VERSION = '1.46.0';
 
 class App {
   constructor() {
@@ -178,7 +178,7 @@ class App {
     const d = (t) => { const x = new Date(t); return `${pad(x.getDate())}/${pad(x.getMonth() + 1)}/${String(x.getFullYear()).slice(2)} ${pad(x.getHours())}h${pad(x.getMinutes())}`; };
     return {
       'Version': VERSION, 'Démarré le': d(this.bootAt), 'État': this.state, 'Cerveau en cours': this.mode || '—', 'Réglage cerveau': s.brainMode,
-      'Écoute': `${s.listenMode}${this._gazeMode ? ' (regard actif : veille après 3 s sans regard)' : ''}${this.paused ? ', EN VEILLE (plus regardé)' : ''}`, 'Coupure': s.bargeIn, 'Fin de conversation': `${s.convTimeout} s`,
+      'Écoute': `${s.listenMode}${this._gazeMode ? ' (regard actif : veille après 3 s sans regard)' : ''}${s.nomAuRegard !== false && deviceName() === 'tablette' && (s.listenMode || 'regard') === 'regard' ? ', au regard j\'attends « Wilson » pour répondre' + (this.state === 'conversation' ? (this._nomAttendu() ? ' (pas encore entendu)' : ' (entendu)') : '') : ''}${this.paused ? ', EN VEILLE (plus regardé)' : ''}`, 'Coupure': s.bargeIn, 'Fin de conversation': `${s.convTimeout} s`,
       'Réponses retenues (personne ne le regardait)': String(this._nRetenues || 0),
       'Vision': v ? `${v.mode}, regard ${v.gazeReady ? 'prêt' : v.modelsDone ? 'indisponible' : 'en chargement'} (${v.delegate === 'GPU' ? 'carte graphique' : 'processeur'}), analyse ${Math.round(v.stats.ms || 0)} ms (visages ${Math.round(v.stats.fd || 0)}, regard ${Math.round(v.stats.lm || 0)}), ${v.faces || 0} visage(s), on le regarde : ${v.looking ? 'oui' : 'non'}${v.errors.length ? ' — ' + v.errors.join(' · ') : ''}${v.restarts ? `, relancée ${v.restarts} fois` : ''}${v.fixes.length ? `, ${v.fixes.length} réparation(s)` : ''}` : 'caméra coupée',
       'Visage': `${this.drawFps || 0} images/s${this._light ? ', mode allégé' : ''}${this.face.maxDpr ? ', finesse ' + this.face.maxDpr : ''}`,
@@ -490,7 +490,25 @@ class App {
     if (this.state !== 'conversation' || deviceName() !== 'tablette' || !this._dialogueEngage()) return LOOK_GRACE_MS;
     return REGARD_DIALOGUE_MS;
   }
-  _dialogueEngage() { const t0 = this._convAt0 || 0; return (this._segs || []).some((S) => S.last >= t0 && S.vu >= SEG_VU_MIN); }
+  _dialogueEngage() { if (this._nomBloque()) return false; const t0 = this._convAt0 || 0; return (this._segs || []).some((S) => S.last >= t0 && S.vu >= SEG_VU_MIN); }
+
+  // Demande de Timothée du 01/12/26 (tablette du salon) : « s'il voit qu'on le regarde, il active son micro ; si "Wilson" est
+  // présent dans la phrase, il comprend qu'on lui parle ». Sur la tablette, le regard ouvre l'écoute (pré-réveil), mais il ne
+  // répond (ni outil) qu'une fois appelé « Wilson » (transcription de Gemini) ; ensuite la discussion continue sans redire son
+  // nom (« une fois suffit »), jusqu'à la veille. Réglage « nomAuRegard », coché par défaut. Téléphone, PC, voiture : inchangés.
+  get _nomRequis() { return this.settings.nomAuRegard !== false && deviceName() === 'tablette' && this._verrouRegard; }
+  _nomAttendu() { return this._nomRequis && !this._nomOk; }
+  // Bloqué par le prénom : il l'attend, et aucun geste sûr (toucher, bouton, message à remettre) ne permet de répondre.
+  _nomBloque(now = performance.now()) { return this._nomAttendu() && !(now < (this._permisJusqua || 0)); }
+  // « Wilson » entendu : la discussion lui est adressée ; la réponse gardée en attendant la transcription est jouée.
+  _nomEntendu(comment) {
+    if (this._nomOk) return;
+    this._nomOk = true;
+    const N = this._nomTampon; this._nomTampon = null;
+    this.log(`« Wilson » entendu (${comment}) : on me parle, je réponds${N && N.buf.length ? ` (réponse gardée jouée : ${N.buf.length} morceau(x))` : ''}`, true);
+    // (à la fin du tour, le compteur de tours est déjà passé au suivant : la réponse gardée est celle du tour d'avant)
+    if (N && N.n >= this._turnN - 1) for (const [i16, rate] of N.buf) this._liveAudio(i16, rate);
+  }
 
   // Le regard pilote la discussion (R3) : actif seulement avec la détection du regard.
   get _gazeMode() { const v = this.vision; return (this.settings.listenMode || 'regard') === 'regard' && !!(v && v.gazeReady && !v.stale); }
@@ -727,6 +745,9 @@ class App {
     // Mode voiture : la 1re phrase doit contenir « Wilson » (transcription de Gemini) ; sinon il se tait et se rendort (C6).
     this._gate = this.car && reason === 'prenom' ? { ok: false, buf: [], until: performance.now() + NAME_GATE_MS } : null;   // maison : le prénom est déjà vérifié par Gemini
     this._byName = reason === 'prenom' && !this.car;                    // E3 : ouverte par le prénom → pas besoin de le regarder
+    // 01/12/26 : ouverte au regard sur la tablette → il attend « Wilson » ; toucher, prénom, message… : pas besoin.
+    this._nomOk = reason !== 'regard'; this._nomTampon = null; this._pasNom = null;
+    if (reason === 'regard' && this._nomRequis) this.log('Regardé : micro ouvert, j\'attends « Wilson » pour répondre');
     // R1 (01/11/26) : la phrase qui ouvre la discussion au regard a été dite avec le regard confirmé (_addressed) ; le toucher et
     // les réveils pour une réponse attendue sont des demandes sûres.
     this._segs = []; this._seg = null; this._permisJusqua = 0; this._convAt0 = performance.now();
@@ -985,6 +1006,12 @@ class App {
         this.log(`Réponse retenue : personne ne me regardait vraiment pendant la phrase (${this._etatRegard()})`);
         return;
       }
+      // 01/12/26 (tablette) : pas encore appelé « Wilson » : la réponse est gardée jusqu'à la transcription de sa phrase
+      // (jouée si le prénom y est, jetée à la fin du tour sinon).
+      if (!this._liveTurn && !this.audio.playing && this._nomBloque()) {
+        const N = this._nomTampon && this._nomTampon.n === this._turnN ? this._nomTampon : (this._nomTampon = { n: this._turnN, buf: [] });
+        N.buf.push([i16, rate]); return;
+      }
       if (this._protocole) {                                              // verrou de vérité (protocole voiture)
         const vv = this._vvTour();
         if (vv.hold && !vv.outil) { vv.held.push([i16, rate]); return; }
@@ -1042,6 +1069,11 @@ class App {
         if (!user || nomDit(user)) this._gateOpen(user ? 'nom dans la transcription' : 'pas de transcription');
         else { this.log(`Pas mon nom dans « ${user.slice(0, 100)} » : je me tais et je me rendors`, true); this._gate = null; this.endConversation('pas mon nom'); return; }
       }
+      // 01/12/26 (tablette, au regard) : sa phrase finie, « Wilson » y est-il ? Sinon, la réponse gardée est jetée (rien n'est dit).
+      if (this._nomAttendu() && user && nomDit(user)) this._nomEntendu('fin de sa phrase');
+      const NT = this._nomTampon;
+      if (NT && NT.n === this._turnN - 1) { this._nomTampon = null; if (this._nomBloque()) { this._retenu = this._turnN - 1; this._pasNom = this._turnN - 1; } }
+      else if (user && this._nomBloque() && this._retenu !== this._turnN - 1) { this._pasNom = this._turnN - 1; if (wilson) this._retenu = this._turnN - 1; }
       this.discard = false; this._modelOut = (this._modelOut || 0) + 1; this._modelTalking = 0;
       // Réponse coupée par Google (« […] » ajouté par brain.js) : elle n'est pas finie (journal du 19/11/26, 16h08:41).
       const coupee = /\[…\]\s*$/.test(String(wilson || ''));
@@ -1068,9 +1100,10 @@ class App {
       }
       if (this._retenu === this._turnN - 1) {
         // Réponse retenue (R1) : rien n'a été dit ; on note ce qu'il aurait dit, et surtout pas de relance.
-        this._retenu = null; this._liveTurn = null; this._modelTalking = 0;
-        if (user) this.log(`Entendu (sans regard) : « ${user.slice(0, 600)} »`, true);
-        this.log(`Wilson se tait (personne ne le regardait)${wilson ? ` — il aurait dit : « ${wilson.slice(0, 100)} »` : ''}`, true);
+        const pasNom = this._pasNom === this._turnN - 1;
+        this._retenu = null; this._pasNom = null; this._liveTurn = null; this._modelTalking = 0;
+        if (user) this.log(`Entendu (${pasNom ? 'en le regardant, sans son prénom' : 'sans regard'}) : « ${user.slice(0, 600)} »`, true);
+        this.log(`Wilson se tait (${pasNom ? 'on ne l\'a pas appelé « Wilson »' : 'personne ne le regardait'})${wilson ? ` — il aurait dit : « ${wilson.slice(0, 100)} »` : ''}`, true);
         this._nvSuivi(wilson, true);
         if (user) (this._entendus = this._entendus || []).push(user), this._entendus.splice(0, this._entendus.length - 6);
         $('subtitle').textContent = '';
@@ -1127,7 +1160,7 @@ class App {
         this.brain.sendText(`[On te parlait${this._voitureBt && !D.vu ? ' (Timothée, en voiture)' : ' en te regardant'} (« ${D.texte} ») : réponds maintenant, à voix haute.]`);
       }
       // (pas de relance pendant qu'un outil travaille : CRM ou recherche en cours, il répondra avec le résultat — journal du 25/10/26, 10h21)
-      else if (user && realPhrase(user) && (this._gazeMode || this._byName || this._voitureBt) && this.brain.open && !this.paused && this._nudgedFor !== user && !hadTool && this._reponsePermise() && !(this._searches && this._searches.size) && !(this._analyses && [...this._analyses.values()].some((A) => !A.cancelled))
+      else if (user && realPhrase(user) && (this._gazeMode || this._byName || this._voitureBt) && this.brain.open && !this.paused && this._nudgedFor !== user && !hadTool && this._reponsePermise() && !this._nomBloque() && !(this._searches && this._searches.size) && !(this._analyses && [...this._analyses.values()].some((A) => !A.cancelled))
         && (this._dialogueEnCours() || this._semblePourMoi(user)) && !this._autrePrenom(user) && !(this.vision && this.vision.faces > 1)) {
         // Écoute au regard : tout ce qu'il entend lui est adressé. Une vraie phrase restée sans réponse (souvent la 1re
         // d'une discussion, journal du 24/10/26) → on lui demande de répondre, une seule fois.
@@ -1136,6 +1169,7 @@ class App {
         this.log(`Wilson s'est tu alors qu'on lui parlait${this._voitureBt ? ' (en voiture)' : deLoin ? ' (appelé par son prénom)' : ' en le regardant'}${this._dialogueEnCours() ? ', juste après sa réponse' : ''} : relance`);
         this.brain.sendText(`[On te parlait${deLoin ? '' : ' en te regardant'} : réponds maintenant, à voix haute, à ce qui vient d'être dit.]`);
       } else if (hadTool && !wilson) this.log('Wilson attend le résultat de son outil : il répondra avec');
+      else if (user && this._nomBloque()) { this._pasNom = null; this.log(`Wilson se tait (on ne l'a pas appelé « Wilson »)`); }
       else this.log(`Wilson se tait (il pense que la phrase n'était pas pour lui${user && this._verrouRegard && !this._reponsePermise() ? ' : personne ne le regardait' : user && this._gazeMode && !this._dialogueEnCours() && !this._semblePourMoi(user) ? ' : pas une demande pour lui' : this.vision && this.vision.faces > 1 ? ' : plusieurs personnes devant lui' : ''})`);
       setTimeout(() => { if (!this.audio.playing) $('subtitle').textContent = ''; }, 5000);
     });
@@ -1151,9 +1185,11 @@ class App {
       if (String(t || '').trim()) this._heardTurnN = this._turnN;          // phrase en cours de transcription (pas encore de réponse)
       if (String(t || '').trim()) this._parleDepuis = true;
       if (this._gate && !this._gate.ok && nomDit(t)) this._gateOpen('nom entendu');
+      if (this._nomAttendu() && nomDit(t)) this._nomEntendu('transcription de Gemini');   // 01/12/26 : appelé « Wilson » en le regardant
     });
     b.on('said', (t) => {
       if (this._retenu === this._turnN || this._doublon === this._turnN || this._dicteeEcoute()) return;
+      if (this._nomBloque()) return;                                    // 01/12/26 : pas encore appelé « Wilson » : rien d'affiché
       if (VP.estDidascalie(t) || (!this._protocole && VP.ditPasPourMoi(t))) {   // didascalie (« (Wilson reste silencieux…) ») ou « ce n'est pas pour moi » dit à voix haute (14/11/26) : coupée
         this._doublon = this._turnN; this._didascalie = this._turnN; this.audio.flush(); this.face.setTalk(0); this._liveTurn = null; this._modelTalking = 0;
         $('subtitle').textContent = '';

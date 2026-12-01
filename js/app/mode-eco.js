@@ -84,7 +84,8 @@ export class EcoMethodes {
     const pol = this.settings.listenMode || 'regard';
     const hint = pol !== 'regard' || cap.wake ? '' : cap.gazed ? 'La personne te regardait en disant cela : elle te parle, réponds-lui (pour_moi true) sauf si on n\'entend que ta propre voix ou rien d\'intelligible.'
       : 'Phrase dite juste après ta réponse, sans te regarder : réponds seulement si c\'est clairement la suite de votre échange.';
-    return { audio, endAt: cap.lastVoice, hint, spec, wake: !!cap.wake, ctl: new AbortController() };
+    // 01/12/26 (tablette, au regard) : pas encore appelé « Wilson » → rien n'est dit avant de lire ce que Gemini a entendu.
+    return { audio, endAt: cap.lastVoice, hint, spec, wake: !!cap.wake, nom: !cap.wake && this._nomBloque(), ctl: new AbortController() };
   }
 
   // Envoi anticipé : la personne a repris → la requête est annulée (rien n'a été dit, rien n'est retenu).
@@ -113,7 +114,7 @@ export class EcoMethodes {
     };
     // Envoi anticipé : la réponse se prépare pendant qu'on vérifie que la phrase est finie ; Wilson ne parle qu'après.
     // Voiture, phrase qui a réveillé Wilson : rien n'est dit avant d'avoir vérifié que le nom y est (C6).
-    const live = () => (!req.spec || req.confirmed) && !(req.wake && this.car);
+    const live = () => (!req.spec || req.confirmed) && !(req.wake && this.car) && !req.nom;
     // Lecture en flux : Wilson commence à parler dès la première phrase écrite.
     const reader = (st) => (pr) => {
       if (!tNet) tNet = performance.now();
@@ -142,7 +143,14 @@ export class EcoMethodes {
       if (gate) await gate;                                  // envoi anticipé : fin de phrase confirmée (sinon : annulé)
       if (conv !== this.convId) return;
       if (this.netWait) this._netBack();                     // Google a répondu : le réseau est revenu
-      this.eco.commit(out, req.text);
+      // 01/12/26 (tablette, au regard) : sa phrase contient-elle « Wilson » ? Sinon rien n'est dit, ni gardé pour la suite.
+      let pasNom = false;
+      if (req.nom && out.pourMoi) {
+        if (nomDit(out.entendu)) { req.nom = false; held = null; this._nomEntendu('mode économique'); }
+        else if (this._nomBloque()) { pasNom = true; out.pourMoi = false; this.log(`Wilson se tait (on ne l'a pas appelé « Wilson ») : « ${String(out.entendu || '').slice(0, 100)} »`, true); }
+        else { req.nom = false; held = null; }                              // appelé entre-temps (phrase d'avant, toucher)
+      }
+      if (!pasNom) this.eco.commit(out, req.text);
       out.reponse = sayable(out.reponse);
       let said = out.reponse, last = out, tSearch = 0;
       if (req.wake && this.car && out.entendu && !nomDit(out.entendu)) {
@@ -152,7 +160,7 @@ export class EcoMethodes {
       if (out.pourMoi && out.entendu) this._noteHeard(out.entendu, true);
       if (!out.pourMoi || notForMe || repeated || (!out.reponse && !out.chercher && !out.regarder && !out.crm)) {
         if (!emoSet) this.face.clearEmotion();
-        E.ignored++;
+        if (!pasNom) E.ignored++;                                           // micro gardé ouvert tant qu'on le regarde (01/12/26)
         this.log(`Pas pour moi (${E.ignored}) : « ${out.entendu.slice(0, 80)} » (${ms(performance.now())} s, ${out.model})`, true);
         if (sess) sess.end();
         // Bruits, télé, conversations entre vous : au 2e d'affilée, Wilson retourne en veille.
