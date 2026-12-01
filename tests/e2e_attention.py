@@ -257,6 +257,10 @@ async def main():
         await t.evaluate("window.__look = true")
         await t.wait_for_function('wilson.state === "conversation"', timeout=8000)
         await t.wait_for_timeout(1500)
+        # Demande du 01/12/26 : sur la tablette, la discussion n'est engagée qu'une fois appelé « Wilson » (e2e_regard_nom.py).
+        check("Tablette : ouverte au regard, pas encore engagée tant qu'on ne l'a pas appelé « Wilson » (3 s)", await t.evaluate("wilson._nomAttendu() && !wilson._dialogueEngage() && wilson._graceRegard() === 3000"))
+        conns[-1]['ws'].send(json.dumps({'serverContent': {'inputTranscription': {'text': 'Wilson, tu es là ?'}}}))
+        await t.wait_for_timeout(300)
         check('Tablette : il parle en le regardant → discussion engagée', await t.evaluate("wilson._dialogueEngage() && wilson._graceRegard() === 30000"))
         await t.evaluate("window.__look = false"); t0 = time.time()
         await t.wait_for_timeout(6000)

@@ -35,6 +35,12 @@ export class OutilsMethodes {
         res.push({ id: c.id, name: c.name, response: { result: "Personne ne te regardait : ce n'était pas pour toi. Ne fais rien et ne dis rien." } });
         continue;
       }
+      // 01/12/26 (tablette, au regard) : pas encore appelé « Wilson » → ce n'était pas pour lui.
+      if (!['exprimer_emotion'].includes(c.name) && !memeTour && this._nomBloque()) {
+        this.log(`Outil ${c.name} refusé : on ne m'a pas appelé « Wilson » (« ${String(this.brain.inText || this._entenduRecent(10000)).slice(-120)} »)`, true);
+        res.push({ id: c.id, name: c.name, response: { result: "On ne t'a pas appelé « Wilson » : ce n'était pas pour toi. Ne fais rien et ne dis rien." } });
+        continue;
+      }
       if (c.name !== 'exprimer_emotion') this._permettre(95000, 'outil ' + c.name);
       const pasDemande = this._outilPasDemande(c);
       if (pasDemande) {

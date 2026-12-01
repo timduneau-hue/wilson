@@ -25,7 +25,8 @@ export const DEFAULTS = {
   home: '', city: '', nightStart: 23, nightEnd: 7,
   camera: true, mirror: false, subtitles: false, face: 'miel', brainMode: 'auto', ecoVoice: '', ecoSpeed: 'rapide',
   logUrl: '', logContent: true,
-  crm: false, voitureAuto: true, oreilleSens: 'normal', prenomMaison: false,   // prenomMaison : accord de Timothée du 01/11/26, à la maison seulement au regard      // CRM à la voix et mode voiture (PLAN 2 quater)
+  crm: false, voitureAuto: true, oreilleSens: 'normal', prenomMaison: false, nomAuRegard: true,   // prenomMaison : accord de Timothée du 01/11/26, à la maison seulement au regard      // CRM à la voix et mode voiture (PLAN 2 quater)
+  // nomAuRegard : demande de Timothée du 01/12/26 (tablette) : au regard, le micro s'ouvre ; il ne répond qu'une fois appelé « Wilson »
   haUrl: '', haToken: '',                                    // la maison par Home Assistant (PLAN 7 bis)
   gardeAuto: true, gardePhoto: true, objectifActifs: 0,      // garde de la maison et objectif des clients actifs (PLAN 7 sexies)
   nvDites: '',                                               // 1.43.0 : version dont les nouveautés ont déjà été dites (sur n'importe quel appareil)
@@ -84,7 +85,7 @@ export class SettingsUI {
         : `Wilson ne peut pas encore parler : ${esc(c.msg)}`) + `<br><em>Wilson ${app.version} · connexions aujourd'hui : ${sessionsToday()}</em>`;
       app.log('Test connexion : ' + (c.ok ? 'OK ' : 'échec ') + c.msg);
     };
-    bind('s-voice', 'voice'); bind('s-face', 'face'); bind('s-brain', 'brainMode'); bind('s-ecospeed', 'ecoSpeed'); bind('s-ecovoice', 'ecoVoice'); bind('s-listen', 'listenMode');
+    bind('s-voice', 'voice'); bind('s-face', 'face'); bind('s-brain', 'brainMode'); bind('s-ecospeed', 'ecoSpeed'); bind('s-ecovoice', 'ecoVoice'); bind('s-listen', 'listenMode'); bind('s-nomregard', 'nomAuRegard', Boolean, 'checked');
     bind('s-timeout', 'convTimeout', Number); bind('s-barge', 'bargeIn');
     bind('s-haurl', 'haUrl', (v) => v.trim().replace(/\/+$/, '')); bind('s-hatoken', 'haToken', (v) => v.trim());
     $('t-maison').onclick = async () => {
@@ -240,7 +241,7 @@ export class SettingsUI {
     $('s-haurl').value = s.haUrl || ''; $('s-hatoken').value = s.haToken || '';
     $('s-key').value = s.apiKey; $('s-model').value = s.model; $('s-voice').value = s.voice; $('s-face').value = s.face;
     $('s-brain').value = s.brainMode; $('s-ecospeed').value = s.ecoSpeed; this.fillVoices();
-    $('s-listen').value = s.listenMode; $('s-timeout').value = String(s.convTimeout);
+    $('s-listen').value = s.listenMode; $('s-nomregard').checked = s.nomAuRegard !== false; $('s-timeout').value = String(s.convTimeout);
     $('s-barge').value = s.bargeIn; $('s-city').value = s.city;
     $('s-night1').value = String(s.nightStart); $('s-night2').value = String(s.nightEnd);
     $('s-cam').checked = s.camera; $('s-mirror').checked = s.mirror; $('s-subs').checked = s.subtitles;
