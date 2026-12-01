@@ -325,6 +325,9 @@ async def main():
         ok = await attendre(lambda: resp(c, 'n1b') is not None, 6)
         r = resp(c, 'n1b') or ''
         check('… préparée après, et Gemini sait ce qu\'il a ajouté (« et des crémones »)', ok and 'il a continué de parler' in r and 'et des crémones.' in r and 'A B M (M MOREAU Yoann)' in r, r[:300])
+        # 1.46.3 (journal du 01/12/26, 10h50) : une personne du client nommée dans la discussion serait prise (e2e_journal_0112.py) ;
+        # ici, une autre discussion, où il n'a nommé personne
+        await page.evaluate("wilson._heard = []")
         outil(c, 'crm_noter', {'type': 'compte_rendu', 'client': 'ABM', 'texte': 'Visite. Le client cherche des vis de rechange.'}, 'n2')
         ok = await attendre(lambda: resp(c, 'n2') is not None, 6)
         r = resp(c, 'n2') or ''

@@ -10,7 +10,7 @@
 import { Analyste } from './analyste.js';
 import { ecrireLocal } from './stockage.js';
 import { enLigne } from './en-ligne.js';
-import { Annuaire, personneParmi, motsNom, sim as simNom, nomDit, cleContact } from './annuaire.js';
+import { Annuaire, personneParmi, personneCitee, motsNom, sim as simNom, nomDit, cleContact } from './annuaire.js';
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
@@ -558,9 +558,10 @@ export class Crm {
   }
 
   // ---- écritures (C2, C3) ----
-  async prepare(a, signal) {
+  // recents : ses phrases de la discussion (la plus récente d'abord), pour retrouver la personne dont il parlait.
+  async prepare(a, signal, { recents = [] } = {}) {
     const type = ['tache', 'compte_rendu', 'rdv', 'note'].includes(a.type) ? a.type : 'tache';
-    let e = null, habituel = false, nbContacts = 0;
+    let e = null, habituel = false, nbContacts = 0, cite = null;
     if (a.client || a.contact || type !== 'tache') {
       // Journal du 12/11/26, 09h53-09h57 : le compte rendu dicté pour une personne était préparé au nom du premier contact
       // de la fiche, et rien ne permettait de le corriger (« c'est nul »). Le client ET la personne viennent maintenant de ce
@@ -578,6 +579,12 @@ export class Crm {
         if (P.contact) c = P.contact;
         else if (P.plusieurs) return { ok: false, dire: `Chez ${S.societe}, « ${a.contact} » peut être ${P.plusieurs.map((x) => nomDit(x.nom) + (x.fonction ? ' (' + x.fonction + ')' : '')).join(' ou ')}. Demande-lui lequel, sans rien préparer, puis rappelle crm_noter avec ce contact.` };
         else if (!c) return { ok: false, dire: `Je ne trouve pas « ${a.contact} » parmi les contacts de ${S.societe} dans le CRM (${S.contacts.slice(0, 5).map((x) => nomDit(x.nom)).join(', ')}${S.contacts.length > 5 ? '…' : ''}). Dis-le-lui et demande-lui avec qui c'était (un nouveau contact se crée dans le CRM, pas ici), sans rien préparer.` };
+      }
+      // Pas de contact dans la demande, mais une seule personne de cette société nommée dans le texte ou dans ce qu'il vient de
+      // dire (journal du 01/12/26, 10h50) : c'est d'elle qu'il parle. La relecture la nomme, il peut la corriger d'un mot.
+      if (!c && !libre && S.contacts.length > 1) {
+        cite = personneCitee(S.contacts, [a.texte || '', ...recents]);
+        if (cite) { c = cite; this.log(`personne citée juste avant, pas redite dans la demande : ${c.nom} (${S.societe})`); }
       }
       // Personne citée nulle part, société à plusieurs contacts : le contact habituel est pris, et la relecture le nomme —
       // d'un mot (« non, avec Julien »), Timothée le corrige (le CRM compte les visites par contact).
@@ -629,7 +636,7 @@ export class Crm {
     this.log(`à confirmer : ${p.relu}`, true);
     if (this.app.showConfirm) this.app.showConfirm(p);
     return { ok: true, pending: p,
-      dire: `Rien n'est encore écrit. Relis-lui exactement : « ${p.relu} » puis demande « Je l'enregistre ? ». N'appelle crm_confirmer qu'après son « oui » ; s'il corrige, rappelle crm_noter.${ajout ? ` (ATTENTION : « ${ajout.relu} » est DÉJÀ enregistré, il y a ${Math.max(1, Math.round((Date.now() - ajout.at) / 60000))} min : celle-ci s'ajoutera en plus, je ne peux pas effacer l'autre. Si c'est une correction de la précédente (et pas une deuxième demande), après ta relecture, dis-lui en une phrase que la précédente reste aussi dans Mes tâches et qu'il pourra la supprimer dans le CRM, puis demande « Je l'enregistre ? ».)` : ''}${habituel ? ` (Il n'a cité personne : c'est le contact habituel, ${nomDit(p.contact)}, parmi ${nbContacts} contacts. Dis bien son nom en relisant ; s'il en cite un autre, rappelle crm_noter avec contact = cette personne.)` : ''}` };
+      dire: `Rien n'est encore écrit. Relis-lui exactement : « ${p.relu} » puis demande « Je l'enregistre ? ». N'appelle crm_confirmer qu'après son « oui » ; s'il corrige, rappelle crm_noter.${ajout ? ` (ATTENTION : « ${ajout.relu} » est DÉJÀ enregistré, il y a ${Math.max(1, Math.round((Date.now() - ajout.at) / 60000))} min : celle-ci s'ajoutera en plus, je ne peux pas effacer l'autre. Si c'est une correction de la précédente (et pas une deuxième demande), après ta relecture, dis-lui en une phrase que la précédente reste aussi dans Mes tâches et qu'il pourra la supprimer dans le CRM, puis demande « Je l'enregistre ? ».)` : ''}${habituel ? ` (Il n'a cité personne : c'est le contact habituel, ${nomDit(p.contact)}, parmi ${nbContacts} contacts. Dis bien son nom en relisant ; s'il en cite un autre, rappelle crm_noter avec contact = cette personne.)` : ''}${cite ? ` (Il ne l'a pas redit dans sa demande, mais il venait de parler de ${nomDit(p.contact)} : c'est son contact. Dis bien son nom en relisant ; s'il en veut un autre, rappelle crm_noter avec contact = cette personne.)` : ''}` };
   }
 
   // Verrou : y a-t-il un « oui » de Timothée APRÈS la préparation ? heard : [{ t, text, n }] (ce qu'il a dit, horodaté ;
