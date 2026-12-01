@@ -51,7 +51,7 @@ if (-not (Test-Path $claude)) { $c = Get-Command claude -ErrorAction SilentlyCon
 Ok "$(& $claude --version)"
 
 Etape '4/7 Fichiers du relais'
-foreach ($f in 'relais.mjs', 'crm-mcp.mjs', 'consigne.md') {
+foreach ($f in 'relais.mjs', 'crm-mcp.mjs', 'consigne.md', 'veilleur.ps1') {
   Invoke-WebRequest "$depot/$f" -OutFile (Join-Path $dir $f) -UseBasicParsing -ErrorAction Stop
 }
 $cfgChemin = Join-Path $dir 'config.json'
@@ -81,6 +81,16 @@ Etape '6/7 Toujours prêt : démarrage automatique et pas de mise en veille sur 
 $demarrage = [Environment]::GetFolderPath('Startup')
 Copy-Item (Join-Path $dir 'demarrer.vbs') (Join-Path $demarrage 'Wilson relais Claude.vbs') -Force
 Ok "démarre tout seul à l'ouverture de session"
+# Relais 13 (01/12/26) : le veilleur relance le relais s'il n'y en a plus ou s'il est bloqué (tâche planifiée, toutes les 5 min).
+$veilleurVbs = Join-Path $dir 'veilleur.vbs'
+Ecrire $veilleurVbs "Set s = CreateObject(`"WScript.Shell`")`r`ns.Run `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"`"$dir\veilleur.ps1`"`"`", 0, False`r`n"
+try {
+  $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$veilleurVbs`""
+  $quand = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  $reglages = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskName 'Wilson veilleur du relais' -Action $action -Trigger $quand -Settings $reglages -Description 'Relance le relais Claude de Wilson s il est arrete ou bloque (veilleur.ps1).' -Force -ErrorAction Stop | Out-Null
+  Ok 'veilleur : relance le relais s''il s''arrête ou se bloque (toutes les 5 min)'
+} catch { Write-Host "   (veilleur pas installé : $($_.Exception.Message))" -ForegroundColor DarkYellow }
 try {
   powercfg /change standby-timeout-ac 0 | Out-Null
   powercfg /change hibernate-timeout-ac 0 | Out-Null

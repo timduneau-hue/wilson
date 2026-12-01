@@ -15,9 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = 'relais 12';
+export const VERSION = 'relais 13';
 const DEPOT = 'https://raw.githubusercontent.com/timduneau-hue/wilson/main/pc/';
-const FICHIERS = ['relais.mjs', 'crm-mcp.mjs', 'consigne.md', 'mail-mcp.mjs', 'garde-chrome.mjs', 'consigne-mail.md', 'consigne-correction.md'];
+const FICHIERS = ['relais.mjs', 'crm-mcp.mjs', 'consigne.md', 'mail-mcp.mjs', 'garde-chrome.mjs', 'consigne-mail.md', 'consigne-correction.md', 'veilleur.ps1'];
 const MAJ_MS = 6 * 3600000;            // le relais se met à jour tout seul depuis GitHub, toutes les 6 h (demande du 06/11/26)
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const MAX_EN_COURS = 2;                 // deux questions en même temps au plus
@@ -25,7 +25,14 @@ const MAX_EN_COURS = 2;                 // deux questions en même temps au plus
 // a échoué (« fetch failed », 10 s chacun) pendant des heures, PC allumé, alors que la tablette et le téléphone joignaient le
 // script ; la première fois, seul un redémarrage du relais l'a rétabli. Script injoignable 10 min de suite : le relais
 // s'arrête et boucle.cmd le relance 15 s plus tard (jamais pendant une question ni une correction).
+// Relais 13 (01/12/26) : le 27/11 (02h32) et le 29/11 (13h42), le relais 12 a bien dit « je redémarre » mais n'a été relancé
+// qu'à la sortie de veille du PC (28/11 06h47) ou à son redémarrage (01/12 05h58) : plus d'une journée sans relais, PC allumé,
+// boucle.cmd en bon état. process.exit attend la fin des recherches d'adresse (DNS) en cours, bloquées tant qu'Internet est
+// coupé : le relais ne quittait jamais vraiment. Il se termine désormais d'un coup (TerminateProcess sous Windows) ; il
+// écrit aussi vivant.txt à chaque tour de boucle, et veilleur.ps1 (tâche planifiée, toutes les 5 min) le relance s'il
+// n'y a plus de relais ou s'il est muet depuis 10 min.
 const KO_REDEMARRAGE_MS = 10 * 60000;
+const VIVANT_MS = 30000;               // vivant.txt réécrit au plus toutes les 30 s
 const CLAUDE_MAX_MS = 4 * 60000;        // au-delà, Claude est arrêté (Wilson a dit qu'il attendait 4 min au plus)
 const MAX_TOURS = 30;
 const OUTILS = 'WebSearch,WebFetch';
@@ -84,6 +91,13 @@ export function arreterArbre(p, { plateforme = process.platform, executer = (c, 
     if (c) executer(c[0], c[1]);
     else tuer(-p.pid, 'SIGKILL');
   } catch (_) { try { p.kill(); } catch (_2) {} }
+}
+
+// Relais 13 : quitter sans attendre les recherches d'adresse bloquées (process.exit les attend). Sous Windows,
+// process.kill(soi-même) = TerminateProcess : code de sortie 1, que boucle.cmd relance (il ne s'arrête qu'à partir de 3).
+export function quitterTout(code, { plateforme = process.platform, tuer = (pid, sig) => process.kill(pid, sig), sortir = (c) => process.exit(c), pid = process.pid } = {}) {
+  if (plateforme === 'win32') { try { tuer(pid, 'SIGKILL'); return; } catch (_) {} }
+  sortir(code);
 }
 
 export function decouper(texte) {
@@ -285,7 +299,9 @@ export class Relais {
     this.log = log || ((m) => this._log(m));
     this.gardeHA = new GardeHA({ cfg: this.cfg, fetchImpl, journal: (m) => { this.log('maison : ' + m); this.lignes.push({ t: Date.now(), m: 'Maison (PC) : ' + m }); } });
     this.scriptOkAt = 0;
-    this.koDepuis = 0; this.koMaxMs = KO_REDEMARRAGE_MS; this.quitter = (code) => process.exit(code);   // relais 12
+    this.koDepuis = 0; this.koMaxMs = KO_REDEMARRAGE_MS; this.quitter = (code) => quitterTout(code);   // relais 12, 13
+    this.fichierVivant = null; this.vivantAt = 0;   // relais 13 : vivant.txt (seulement le vrai relais, pas les tests)
+    this.majPremiereMs = 60000;                    // 1re recherche de mise à jour une minute après le démarrage
     this.vides = 0;          // appels « claude_prendre » restés vides à la suite (W15)
     this.limite = null;      // { jusqua, texte } : limite d'utilisation de Claude atteinte (W16)
   }
@@ -300,6 +316,12 @@ export class Relais {
     } catch (_) {}
   }
   // Ligne pour le journal de Wilson (onglet Journal, colonne B « relais 1 · PC ») : Claude le lit pour diagnostiquer.
+  // Relais 13 : « je suis vivant » pour veilleur.ps1, à chaque tour de boucle (au plus toutes les 30 s).
+  battement(maintenant = Date.now()) {
+    if (!this.fichierVivant || maintenant - this.vivantAt < VIVANT_MS) return;
+    this.vivantAt = maintenant;
+    try { fs.writeFileSync(this.fichierVivant, new Date(maintenant).toISOString()); } catch (_) {}
+  }
   journal(m) { this.log(m); this.lignes.push({ t: Date.now(), m: 'Relais Claude : ' + m }); }
   async viderJournal() {
     if (!this.lignes.length) return;
@@ -316,7 +338,8 @@ export class Relais {
   }
 
   // Mise à jour du relais depuis GitHub : les fichiers ont changé → vérifiés (node --check), remplacés, puis le relais
-  // s'arrête et boucle.cmd le relance 15 s plus tard avec le nouveau code. Jamais pendant une question.
+  // s'arrête et boucle.cmd le relance 15 s plus tard avec le nouveau code. Jamais pendant une question. veilleur.ps1 est
+  // aussi mis à jour ainsi (relais 13) ; la tâche planifiée qui le lance est créée par installer.ps1.
   async miseAJour() {
     if (this.enCours) return false;
     const change = [];
@@ -346,9 +369,10 @@ export class Relais {
   async boucle() {
     let attente = 5000;
     this.journal(`démarré (${VERSION}, ${os.hostname()}, Node ${process.versions.node}, ${modelePour(this.cfg.modele)}, effort ${this.cfg.effort || 'high'})`);
-    let dernierJournal = Date.now(), derniereMaj = Date.now() - MAJ_MS + 60000;   // 1re vérification une minute après le démarrage
+    let dernierJournal = Date.now(), derniereMaj = Date.now() - MAJ_MS + this.majPremiereMs;   // 1re vérification une minute après le démarrage
     let derniereHA = Date.now() - HA_VERIF_MS + 90000, verifHA = null;                // Home Assistant : 1re vérification 1 min 30 après
     while (!this.stop) {
+      this.battement();
       try {
         if (!verifHA && Date.now() - derniereHA > HA_VERIF_MS) {
           derniereHA = Date.now();
@@ -357,7 +381,7 @@ export class Relais {
         if (Date.now() - dernierJournal > 10000) { dernierJournal = Date.now(); await this.viderJournal(); }
         if (!this.enCours && !this.atelier && Date.now() - derniereMaj > MAJ_MS && this.majAuto !== false) {
           derniereMaj = Date.now();
-          try { if (await this.miseAJour()) { this.stop = true; process.exit(0); } } catch (e) { this.log('mise à jour impossible : ' + e.message); }
+          try { if (await this.miseAJour()) { this.stop = true; this.quitter(0); return; } } catch (e) { this.log('mise à jour impossible : ' + e.message); }
         }
         if (this.enCours >= MAX_EN_COURS) {                                   // occupé : il dit seulement qu'il est là
           await this.post({ action: 'claude_prendre', secret: this.cfg.secret, max: 0, occupe: this.enCours, version: VERSION, limite: this.limiteActive() }, 30000);
@@ -676,5 +700,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const R = new Relais();
     const q = { id: 'essai', type: 'internet', question: process.argv.slice(process.argv.indexOf('--essai') + 1).join(' ') || 'Quelle est la charge maximale d\'une paumelle Simonswerk Tectus TE 340 3D ?' };
     R.lancerClaude(q).then((r) => { console.log('\nÀ DIRE :', r.dire, '\n\nDÉTAIL :', r.detail); process.exit(0); }, (e) => { console.error('Échec :', e.message); process.exit(1); });
-  } else verrou().then((libre) => { if (!libre) { console.log('Le relais tourne déjà.'); process.exit(3); } new Relais().boucle(); });
+  } else verrou().then((libre) => { if (!libre) { console.log('Le relais tourne déjà.'); process.exit(3); } const R = new Relais(); R.fichierVivant = path.join(DIR, 'vivant.txt'); R.boucle(); });
 }
