@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decouper, demande, argumentsClaude, argumentsAtelier, lireResultat, nomBranche, demandeCorrection, fusionnerRemarques, ATELIER_INTERDITS, Relais, limiteAtteinte, repriseLimite, effortPour, modelePour, commandeArret, arreterArbre, GardeHA, HA_ACTION_MS } from '../pc/relais.mjs';
+import { decouper, demande, argumentsClaude, argumentsAtelier, lireResultat, nomBranche, demandeCorrection, fusionnerRemarques, ATELIER_INTERDITS, Relais, limiteAtteinte, repriseLimite, effortPour, modelePour, commandeArret, arreterArbre, GardeHA, HA_ACTION_MS, quitterTout } from '../pc/relais.mjs';
 import { OUTILS, appeler, serveur } from '../pc/crm-mcp.mjs';
 
 let ok = 0, ko = 0;
@@ -54,7 +54,7 @@ await R.traiter(fileQ.shift());
 const rendu = envoyes.find((x) => x.action === 'claude_rendre');
 check('Relais : réponse rendue avec le secret, l\'id, ce qu\'il faut dire et la durée', rendu && rendu.secret === 'x'.repeat(40) && rendu.id === 'q1' && rendu.ok === true && /120/.test(rendu.dire) && rendu.etapes === 7 && typeof rendu.duree === 'number', JSON.stringify(rendu));
 const j = envoyes.find((x) => !x.action);
-check('Relais : question et réponse écrites dans le journal de Wilson', j && j.version === 'relais 12 · PC' && j.lignes.some((l) => /question reçue \(internet, en voiture\)/.test(l.m)) && j.lignes.some((l) => /réponse en \d+ s \(7 étape/.test(l.m)), JSON.stringify(j && j.lignes));
+check('Relais : question et réponse écrites dans le journal de Wilson', j && j.version === 'relais 13 · PC' && j.lignes.some((l) => /question reçue \(internet, en voiture\)/.test(l.m)) && j.lignes.some((l) => /réponse en \d+ s \(7 étape/.test(l.m)), JSON.stringify(j && j.lignes));
 check('Relais : plus rien en cours', R.enCours === 0);
 envoyes.length = 0;
 await R.traiter({ id: 'q2', type: 'internet', question: 'plante' });
@@ -81,7 +81,7 @@ const tours = (async () => { await new Promise((res) => setTimeout(res, 50)); R.
 await Promise.race([R.boucle(), new Promise((res) => setTimeout(res, 300))]); await tours;
 await new Promise((res) => setTimeout(res, 50));
 const pris = envoyes.find((x) => x.action === 'claude_prendre');
-check('Relais : attend une question 25 s, avec son secret et sa version', pris && pris.attente === 25 && pris.secret === 'x'.repeat(40) && pris.version === 'relais 12');
+check('Relais : attend une question 25 s, avec son secret et sa version', pris && pris.attente === 25 && pris.secret === 'x'.repeat(40) && pris.version === 'relais 13');
 check('Relais : la question prise est traitée', envoyes.some((x) => x.action === 'claude_rendre' && x.id === 'q3'));
 
 // ---------- Lot 4 : arrêt de tout l'arbre (W15), limite signalée au script (W16), effort réduit (W16) ----------
@@ -142,6 +142,53 @@ check('Relais : la question prise est traitée', envoyes.some((x) => x.action ==
   R7.koMaxMs = 0; R7.quitter = (c) => { code2 = c; }; R7.enCours = 1; R7.atelier = true;
   const fin = Promise.race([R7.boucle(), new Promise((res) => setTimeout(res, 300))]); await fin; R7.stop = true;
   check('Relais 12 : jamais pendant une question ou une correction', code2 === null && !lg2.some((m) => /je redémarre/.test(m)), lg2.join(' | ').slice(0, 200));
+}
+
+// Relais 13 (01/12/26) : le 27/11 et le 29/11, « je redémarre » sans relance pendant plus d'une journée (process.exit attendait
+// des recherches d'adresse bloquées, Internet coupé) → arrêt d'un coup sous Windows, vivant.txt pour veilleur.ps1.
+{
+  const appels = [];
+  quitterTout(0, { plateforme: 'win32', pid: 42, tuer: (pid, sig) => appels.push(['tuer', pid, sig]), sortir: (c) => appels.push(['sortir', c]) });
+  check('Relais 13 : Windows → arrêt d\'un coup (TerminateProcess), sans process.exit qui attend', JSON.stringify(appels) === '[["tuer",42,"SIGKILL"]]', JSON.stringify(appels));
+  const a2 = [];
+  quitterTout(0, { plateforme: 'win32', pid: 42, tuer: () => { throw new Error('refus'); }, sortir: (c) => a2.push(c) });
+  quitterTout(0, { plateforme: 'linux', pid: 42, tuer: () => a2.push('tuer'), sortir: (c) => a2.push(c) });
+  check('Relais 13 : arrêt d\'un coup impossible → process.exit ; hors Windows → process.exit', JSON.stringify(a2) === '[0,0]', JSON.stringify(a2));
+  const bc = fs.readFileSync(new URL('../pc/installer.ps1', import.meta.url), 'utf8');
+  check('Relais 13 : boucle.cmd relance le code 1 de TerminateProcess (il ne s\'arrête qu\'à partir de 3)', /if errorlevel 3 exit \/b/.test(bc) && !/if errorlevel [12] exit/.test(bc));
+
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'vivant-'));
+  const R8 = new Relais({ dir: dossier, config: { script: 'S', secret: 'x'.repeat(40) }, log: () => {} });
+  R8.battement(1000);
+  check('Relais 13 : pas de vivant.txt sans fichier demandé (tests, essais)', !fs.existsSync(path.join(dossier, 'vivant.txt')));
+  R8.fichierVivant = path.join(dossier, 'vivant.txt');
+  R8.battement(Date.UTC(2026, 11, 1, 5, 0, 0));
+  const v1 = fs.readFileSync(R8.fichierVivant, 'utf8');
+  R8.battement(Date.UTC(2026, 11, 1, 5, 0, 10));
+  const v2 = fs.readFileSync(R8.fichierVivant, 'utf8');
+  R8.battement(Date.UTC(2026, 11, 1, 5, 0, 40));
+  const v3 = fs.readFileSync(R8.fichierVivant, 'utf8');
+  check('Relais 13 : vivant.txt écrit, puis au plus toutes les 30 s', v1 === '2026-12-01T05:00:00.000Z' && v2 === v1 && v3 === '2026-12-01T05:00:40.000Z', [v1, v2, v3].join(' '));
+  let tours = 0;
+  const R9 = new Relais({ dir: dossier, config: { script: 'S', secret: 'x'.repeat(40) }, log: () => {},
+    fetchImpl: async () => { if (++tours >= 2) R9.stop = true; return { status: 200, text: async () => JSON.stringify({ ok: true, question: null }) }; } });
+  R9.fichierVivant = path.join(dossier, 'vivant2.txt');
+  await R9.boucle();
+  check('Relais 13 : la boucle écrit vivant.txt à chaque tour', fs.existsSync(R9.fichierVivant));
+  let code = null;
+  const R10 = new Relais({ dir: dossier, config: { script: 'S', secret: 'x'.repeat(40) }, log: () => {}, fetchImpl: async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, question: null }) }) });
+  R10.quitter = (c) => { code = c; }; R10.miseAJour = async () => true; R10.majPremiereMs = -1000;
+  await Promise.race([R10.boucle(), pause(2000)]); R10.stop = true;
+  check('Relais 13 : après une mise à jour, l\'arrêt passe aussi par quitter (plus de process.exit qui attend)', code === 0, String(code));
+  const ve = fs.readFileSync(new URL('../pc/veilleur.ps1', import.meta.url), 'utf8');
+  check('Relais 13 : veilleur.ps1 en ASCII (mis à jour sans BOM, lu par Windows PowerShell 5.1)', /^[\x00-\x7f]*$/.test(ve));
+  check('Relais 13 : veilleur.ps1 relance si aucun relais ou relais muet 10 min, après 90 s d\'attente, sans juger un vivant.txt plus ancien que le relais',
+    /aucun relais lance/.test(ve) && /MuetMin = 10/.test(ve) && /AttenteS = 90/.test(ve) && /\$ecrit -gt \$depart/.test(ve) && /demarrer\.vbs/.test(ve));
+  check('Relais 13 : installer.ps1 télécharge veilleur.ps1 et crée la tâche planifiée (toutes les 5 min, fenêtre cachée)',
+    /'veilleur\.ps1'\)/.test(bc) && /Register-ScheduledTask -TaskName 'Wilson veilleur du relais'/.test(bc) && /New-TimeSpan -Minutes 5/.test(bc) && /veilleur\.vbs/.test(bc) && /\$dir\\veilleur\.ps1/.test(bc));
+  const rel = fs.readFileSync(new URL('../pc/relais.mjs', import.meta.url), 'utf8');
+  check('Relais 13 : veilleur.ps1 mis à jour depuis GitHub avec le relais', /const FICHIERS = \[[^\]]*'veilleur\.ps1'/.test(rel));
+  fs.rmSync(dossier, { recursive: true, force: true });
 }
 
 // ---------- Home Assistant surveillé par le relais (11/11/26 : machine virtuelle sans adresse du 07/11 au 11/11) ----------
