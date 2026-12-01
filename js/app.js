@@ -38,7 +38,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.46.0';
+const VERSION = '1.46.1';
 
 class App {
   constructor() {
@@ -244,6 +244,15 @@ class App {
     setInterval(() => this._sourdGarde(), 2000);
     if (fromGesture && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => this._freeRotation()).catch(() => {});
     this._freeRotation();
+    // Remarque de Timothée du 01/12/26 (tablette) : « un bandeau blanc au-dessus de Wilson, pas tout le temps, il ne devrait
+    // jamais apparaître » (bande vide, au hasard). Rien n'est blanc dans la page : c'est la barre du système ou du navigateur,
+    // visible quand la page n'est plus en plein écran. Après un rechargement automatique (mise à jour, vision réparée), le
+    // plein écran n'était redemandé qu'au toucher de l'écran de démarrage. Maintenant : redemandé au premier toucher, quel
+    // qu'il soit, et chaque perte ou retour du plein écran est noté au journal (pour confirmer la cause).
+    document.addEventListener('pointerup', () => this._pleinEcran('toucher'), true);
+    document.addEventListener('fullscreenchange', () => this._noteEcran('plein écran changé'));
+    window.addEventListener('resize', () => { clearTimeout(this._ecranT); this._ecranT = setTimeout(() => this._noteEcran('taille de la page changée'), 700); });
+    this._noteEcran('démarrage');
     if (!this.audio.running) this._showWake(); else this._hideWake();
     this.voice.warm();
     this._loadQuota();
@@ -395,6 +404,25 @@ class App {
       + '<div>Je me mets à jour…</div><div style="font-size:18px;font-weight:400;opacity:.85">Pas disponible pendant une minute</div>'
       + '<style>@keyframes wilson-maj{to{transform:rotate(360deg)}}</style>';
     document.body.appendChild(d);
+  }
+
+  // Plein écran (remarque du 01/12/26, bandeau blanc) : l'appli installée en plein écran l'est d'office ; dans le navigateur,
+  // la page doit le redemander, et seulement sur un geste (toucher). Rien dans l'appli Android (elle gère son écran).
+  _enPleinEcran() { return !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches; }
+  _pleinEcran(pourquoi) {
+    if (appli() || this._enPleinEcran() || !document.documentElement.requestFullscreen || this.settingsOpen) return;
+    const now = performance.now(); if (now - (this._pleinDemandeAt || -1e9) < 3000) return; this._pleinDemandeAt = now;
+    this.log(`Plus en plein écran : je le redemande (${pourquoi})`);
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => this._freeRotation()).catch((e) => this.log(`Plein écran refusé : ${e.message}`));
+  }
+  // Noté seulement quand ça change : plein écran ou non, et la hauteur prise par une barre (système ou navigateur).
+  _noteEcran(pourquoi) {
+    if (appli()) return;
+    const plein = this._enPleinEcran(), mode = ['fullscreen', 'standalone', 'minimal-ui', 'browser'].find((m) => matchMedia(`(display-mode: ${m})`).matches) || '?';
+    const barre = Math.max(0, Math.round((screen.height || 0) - innerHeight)), etat = `${plein ? 'plein écran' : 'PAS en plein écran'} (${mode}), page ${innerWidth}×${innerHeight}, écran ${screen.width}×${screen.height}${barre > 8 ? `, ${barre} px pris par une barre` : ''}`;
+    const cle = `${plein}|${mode}|${barre > 8}`;
+    if (cle === this._ecranCle) return;
+    this._ecranCle = cle; this.log(`Écran : ${etat} (${pourquoi})`);
   }
 
   // Portrait et paysage : l'appli installée était verrouillée en paysage ; on laisse l'appareil tourner.
