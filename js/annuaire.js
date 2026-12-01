@@ -125,6 +125,29 @@ export function personneParmi(contacts, dit) {
   return proches.length === 1 ? { contact: L[0].c } : { plusieurs: proches.slice(0, 4).map((x) => x.c) };
 }
 
+// La personne dont il parlait, sans la redire dans sa demande. Journal du 01/12/26, 10h50 (téléphone, en voiture) : il demande
+// s'il y a « un Dylan » chez un client, Wilson le trouve, puis « ajoute une note » → la note est préparée au nom du contact
+// habituel, une autre personne (« Je t'ai pas parlé d'elle. Je te parlais de Dylan. »). textes : ses phrases, la plus récente
+// d'abord. Un mot de 4 lettres ou plus qui est, presque à l'identique, le prénom ou le nom d'UN SEUL contact : c'est lui.
+// Plusieurs contacts cités dans la même phrase : on ne devine pas (null), le contact habituel reste, nommé à la relecture.
+const COURANTS = new Set(['janvier', 'fevrier', 'mars', 'avril', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre',
+  'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche', 'demain', 'aujourd', 'hier', 'semaine', 'matin', 'soir',
+  'note', 'notes', 'noter', 'carte', 'fiche', 'client', 'cliente', 'clients', 'contact', 'contacts', 'tache', 'taches', 'rappel', 'visite',
+  'pour', 'avec', 'dans', 'chez', 'fait', 'faire', 'doit', 'avoir', 'etre', 'travaille', 'quitter', 'entreprise', 'societe', 'wilson']);
+export function personneCitee(contacts, textes) {
+  for (const t of textes || []) {
+    const mots = motsNom(t).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !COURANTS.has(w));
+    if (!mots.length) continue;
+    const vus = (contacts || []).filter((c) => {
+      const mc = motsNom(c.nom).filter((x) => x.length >= 3);
+      return mots.some((w) => meilleur(w, mc) >= 0.92);
+    });
+    if (vus.length === 1) return vus[0];
+    if (vus.length > 1) return null;
+  }
+  return null;
+}
+
 export class Annuaire {
   // stockage : { lire(cle) → texte ou null, ecrire(cle, objet) } ; par défaut le stockage local de l'appareil.
   constructor({ stockage = null, log = () => {} } = {}) {

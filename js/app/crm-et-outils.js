@@ -153,7 +153,10 @@ export class CrmMethodes {
         return { info: r.dire, dire: r.ok ? `J'affiche le numéro de ${r.target.nom} : appuie sur le bouton vert.` : null };
       }
       case 'crm_noter': {
-        const r = await C.prepare(a, signal);
+        // ses phrases de cette discussion (5 min au plus), la plus récente d'abord : la personne dont il parlait (01/12/26, 10h50)
+        const t0 = performance.now(), debut = (this._convAt || 0) - 1000;
+        const recents = (this._heard || []).filter((h) => h.t >= debut && t0 - h.t < 300000).map((h) => h.text).reverse();
+        const r = await C.prepare(a, signal, { recents });
         return { info: r.dire, dire: r.ok ? `${r.pending.relu} Je l'enregistre ?` : null };
       }
       case 'crm_confirmer': {
