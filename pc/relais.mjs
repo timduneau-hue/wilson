@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = 'relais 13';
+export const VERSION = 'relais 14';
 const DEPOT = 'https://raw.githubusercontent.com/timduneau-hue/wilson/main/pc/';
 const FICHIERS = ['relais.mjs', 'crm-mcp.mjs', 'consigne.md', 'mail-mcp.mjs', 'garde-chrome.mjs', 'consigne-mail.md', 'consigne-correction.md', 'veilleur.ps1'];
 const MAJ_MS = 6 * 3600000;            // le relais se met à jour tout seul depuis GitHub, toutes les 6 h (demande du 06/11/26)
@@ -210,9 +210,15 @@ export function lireResultat(texte) {
 // (seulement si le PC l'a déjà vue répondre : la carte en pont sur le Wi-Fi ne se laisse pas toujours joindre par le PC).
 // Tout est noté dans le journal de Wilson (« Maison (PC) : … »). config.json : "ha": false pour couper, ou
 // { "url": "http://…:8123", "vm": "nom de la machine" }.
-export const HA_VERIF_MS = 5 * 60000, HA_ACTION_MS = 30 * 60000;
+// Relais 14 (02/12/26) : Home Assistant muet de 02h16 à 10h40, machine virtuelle « en route » mais figée (plus sur le réseau,
+// sourde à l'arrêt propre de 09h35), lumière du salon impossible à allumer. Le Wi-Fi du PC a coupé vers 02h00 : le relais a
+// redémarré deux fois et oublié qu'il avait déjà vu Home Assistant répondre → « je ne touche à rien » pendant 8 h ; et
+// rebrancher le câble virtuel ne relance pas une machine figée. Désormais : « déjà vu répondre » est gardé dans ha-vu.json
+// (survit aux redémarrages du relais) ; câble rebranché sans effet à l'action suivante (30 min plus tard) → machine
+// redémarrée : arrêt propre d'abord, arrêt forcé seulement si elle ne s'est pas arrêtée en 3 min, puis démarrage sans fenêtre.
+export const HA_VERIF_MS = 5 * 60000, HA_ACTION_MS = 30 * 60000, HA_ARRET_MS = 3 * 60000;
 export class GardeHA {
-  constructor({ cfg = {}, journal = () => {}, fetchImpl = globalThis.fetch, vbox, run, maintenant = () => Date.now(), pauseMs = 5000, lookup4 } = {}) {
+  constructor({ cfg = {}, journal = () => {}, fetchImpl = globalThis.fetch, vbox, run, maintenant = () => Date.now(), pauseMs = 5000, lookup4, attenteArretMs = HA_ARRET_MS, pasArretMs = 3000 } = {}) {
     const c = cfg.ha === false ? null : (cfg.ha || {});
     // 11/11/26 : ce Home Assistant répond sur le port 80 (http://homeassistant.local), pas sur 8123 : les deux sont essayés.
     this.on = !!c; this.urls = (c && c.url ? [c.url] : ['http://homeassistant.local', 'http://homeassistant.local:8123']).map((u) => String(u).replace(/\/+$/, ''));
@@ -223,7 +229,45 @@ export class GardeHA {
     this.run = run || ((args) => new Promise((ok) => execFile(this.vbox, args, { timeout: 60000, windowsHide: true }, (e, out, err) => ok({ ok: !e, out: String(out || ''), err: String(err || (e && e.message) || '') }))));
     this.muet = 0; this.actionAt = 0; this.ip = ''; this.enPanne = 0; this.dit = ''; this.pauseMs = pauseMs; this.dejaVu = false;
     this.dejaVu4 = false; this.sansV4 = false;
+    this.cableAt = 0; this.attenteArretMs = attenteArretMs; this.pasArretMs = pasArretMs; this.fichier = null;
     this.lookup4 = lookup4 || (async (h) => { const d = await import('node:dns'); return (await d.promises.lookup(h, { family: 4 })).address; });
+  }
+  // Relais 14 : ce que le PC sait de Home Assistant (déjà vu répondre, en IPv4, sa dernière adresse) survit aux redémarrages.
+  memoriser(fichier) {
+    this.fichier = fichier;
+    try {
+      const j = JSON.parse(fs.readFileSync(fichier, 'utf8'));
+      if (j && j.vu) this.dejaVu = true;
+      if (j && j.vu4) this.dejaVu4 = true;
+      if (j && typeof j.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(j.ip)) this.ip = j.ip;
+    } catch (_) {}
+    return this;
+  }
+  _ecrire() {
+    if (!this.fichier) return;
+    const t = JSON.stringify({ vu: this.dejaVu, vu4: this.dejaVu4, ip: this.ip });
+    try { if (!fs.existsSync(this.fichier) || fs.readFileSync(this.fichier, 'utf8') !== t) fs.writeFileSync(this.fichier, t); } catch (_) {}
+  }
+  // Relais 14 : machine en route mais muette malgré le câble rebranché → arrêt propre, forcé au bout de 3 min, redémarrage.
+  async redemarrer(nom, depuis) {
+    const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    let arretee = false; const debut = Date.now();
+    const a = await this.run(['controlvm', nom, 'acpipowerbutton']);
+    if (a.ok) {
+      while (Date.now() - debut < this.attenteArretMs) { await pause(this.pasArretMs); if (!(await this.enRoute(nom))) { arretee = true; break; } }
+      if (!arretee) arretee = !(await this.enRoute(nom));
+    }
+    let force = false;
+    if (!arretee) {
+      const p = await this.run(['controlvm', nom, 'poweroff']);
+      if (!p.ok && await this.enRoute(nom)) { this.journal(`Home Assistant figé depuis ${depuis} min, machine virtuelle impossible à arrêter : ${(p.err || a.err).slice(0, 160)}`); return 'échec'; }
+      force = true; await pause(this.pasArretMs);
+    }
+    this.cableAt = 0;
+    const s = await this.run(['startvm', nom, '--type', 'headless']);
+    this.journal(s.ok ? `Home Assistant muet depuis ${depuis} min malgré le câble rebranché : machine virtuelle redémarrée (${force ? 'arrêt propre sans effet en 3 min, arrêt forcé' : 'arrêt propre'}) ; il répond d'ici 2 à 5 min`
+      : `Home Assistant muet depuis ${depuis} min : machine virtuelle arrêtée${force ? ' (forcé)' : ''} mais impossible à redémarrer : ${s.err.slice(0, 160)}`);
+    return s.ok ? 'redémarrée' : 'échec';
   }
   // Panne du 14/11/26 (15h02) : Home Assistant répondait (en IPv6, et par Tailscale), mais sa machine virtuelle n'avait plus
   // d'adresse IPv4 (« ipv4 address: [] », DHCP perdu sur le pont Wi-Fi) : télé, Chromecast et prises Tapo, qui ne parlent
@@ -257,12 +301,13 @@ export class GardeHA {
     if (ok && (v4 || !this.dejaVu4)) {
       if (this.enPanne) this.journal(this.sansV4 ? `Home Assistant a retrouvé son adresse IPv4 : les appareils de la maison lui répondent de nouveau (coupé depuis ${Math.round((this.maintenant() - this.enPanne) / 60000)} min)`
         : `Home Assistant répond de nouveau (muet depuis ${Math.round((this.maintenant() - this.enPanne) / 60000)} min)`);
-      this.muet = 0; this.enPanne = 0; this.dejaVu = true; this.sansV4 = false; if (v4) this.dejaVu4 = true;
+      this.muet = 0; this.enPanne = 0; this.dejaVu = true; this.sansV4 = false; this.cableAt = 0; if (v4) this.dejaVu4 = true;
+      this._ecrire();
       return 'ok';
     }
     if (ok && !v4) {
       if (!this.sansV4) this.journal('Home Assistant répond, mais plus en IPv4 : il ne joint plus les appareils de la maison (télé, prises), qui seront « injoignables »');
-      this.sansV4 = true; this.dejaVu = true;
+      this.sansV4 = true; this.dejaVu = true; this._ecrire();
     }
     this.muet++; if (!this.enPanne) this.enPanne = this.maintenant();
     if (!pcEnLigne) return 'pc hors ligne';
@@ -280,10 +325,14 @@ export class GardeHA {
     if (!this.dejaVu) { if (this.dit !== 'jamais vu') { this.dit = 'jamais vu'; this.journal(`Home Assistant ne répond pas au PC (${this.url}) ; sa machine virtuelle tourne : je ne touche à rien tant que je ne l'ai pas vu répondre une fois`); } return 'jamais vu'; }
     if (this.muet < 2) return 'muet';
     this.actionAt = this.maintenant();
+    const depuis = Math.round((this.maintenant() - this.enPanne) / 60000);
+    // Relais 14 : le câble a déjà été rebranché pendant cette panne, sans effet → la machine est figée : on la redémarre.
+    if (this.cableAt && this.cableAt >= this.enPanne) return this.redemarrer(nom, depuis);
     const a = await this.run(['controlvm', nom, 'setlinkstate1', 'off']);
     await new Promise((ok) => setTimeout(ok, this.pauseMs));
     const b = await this.run(['controlvm', nom, 'setlinkstate1', 'on']);
-    this.journal(a.ok && b.ok ? `Home Assistant ${this.sansV4 ? 'sans IPv4' : 'muet'} depuis ${Math.round((this.maintenant() - this.enPanne) / 60000)} min alors que sa machine virtuelle tourne : câble réseau virtuel débranché puis rebranché (il reprend une adresse)`
+    if (a.ok && b.ok) this.cableAt = this.maintenant();
+    this.journal(a.ok && b.ok ? `Home Assistant ${this.sansV4 ? 'sans IPv4' : 'muet'} depuis ${depuis} min alors que sa machine virtuelle tourne : câble réseau virtuel débranché puis rebranché (il reprend une adresse ; sinon, machine redémarrée dans 30 min)`
       : `Home Assistant muet, câble réseau virtuel impossible à rebrancher : ${(a.err || b.err).slice(0, 160)}`);
     return a.ok && b.ok ? 'câble rebranché' : 'échec';
   }
@@ -700,5 +749,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const R = new Relais();
     const q = { id: 'essai', type: 'internet', question: process.argv.slice(process.argv.indexOf('--essai') + 1).join(' ') || 'Quelle est la charge maximale d\'une paumelle Simonswerk Tectus TE 340 3D ?' };
     R.lancerClaude(q).then((r) => { console.log('\nÀ DIRE :', r.dire, '\n\nDÉTAIL :', r.detail); process.exit(0); }, (e) => { console.error('Échec :', e.message); process.exit(1); });
-  } else verrou().then((libre) => { if (!libre) { console.log('Le relais tourne déjà.'); process.exit(3); } const R = new Relais(); R.fichierVivant = path.join(DIR, 'vivant.txt'); R.boucle(); });
+  } else verrou().then((libre) => { if (!libre) { console.log('Le relais tourne déjà.'); process.exit(3); } const R = new Relais(); R.fichierVivant = path.join(DIR, 'vivant.txt'); R.gardeHA.memoriser(path.join(DIR, 'ha-vu.json')); R.boucle(); });
 }
