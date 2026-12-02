@@ -214,7 +214,7 @@ check('Relais : la question prise est traitée', envoyes.some((x) => x.action ==
   check('HA : PC sans réseau → on ne touche à rien', (await G.verifier({ pcEnLigne: false })) === 'pc hors ligne' && cmds.length === n1);
   haOk = true;
   check('HA : de nouveau là → noté au journal', (await G.verifier()) === 'ok' && notes.some((n) => /répond de nouveau/.test(n)));
-  // Relais 14 (02/12/26) : muet de 02h16 à 10h40, machine figée ; le relais, redémarré deux fois par une coupure Wi-Fi, avait
+  // Relais 14 (02/12/26) : muet de 02h16 à 10h05, machine figée ; le relais, redémarré deux fois par une coupure Wi-Fi, avait
   // oublié l'avoir vu répondre (« je ne touche à rien ») et le câble rebranché ne relance pas une machine figée.
   {
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-vu-'));

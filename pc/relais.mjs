@@ -210,7 +210,7 @@ export function lireResultat(texte) {
 // (seulement si le PC l'a déjà vue répondre : la carte en pont sur le Wi-Fi ne se laisse pas toujours joindre par le PC).
 // Tout est noté dans le journal de Wilson (« Maison (PC) : … »). config.json : "ha": false pour couper, ou
 // { "url": "http://…:8123", "vm": "nom de la machine" }.
-// Relais 14 (02/12/26) : Home Assistant muet de 02h16 à 10h40, machine virtuelle « en route » mais figée (plus sur le réseau,
+// Relais 14 (02/12/26) : Home Assistant muet de 02h16 à 10h05, machine virtuelle « en route » mais figée (plus sur le réseau,
 // sourde à l'arrêt propre de 09h35), lumière du salon impossible à allumer. Le Wi-Fi du PC a coupé vers 02h00 : le relais a
 // redémarré deux fois et oublié qu'il avait déjà vu Home Assistant répondre → « je ne touche à rien » pendant 8 h ; et
 // rebrancher le câble virtuel ne relance pas une machine figée. Désormais : « déjà vu répondre » est gardé dans ha-vu.json
