@@ -138,7 +138,7 @@ async def main():
         await page.wait_for_function('!wilson.audio.playing', timeout=15000)
 
         # Journal du 25/11/26, 20h39:50 : « Allume la grande lumière. » → « C'est allumé. » sans maison_commande (rien d'allumé)
-        await page.evaluate("() => { Object.defineProperty(wilson.maison, 'on', { get: () => true, configurable: true }); wilson._toolAt = 0; wilson._maisonForceAt = 0; }")
+        await page.evaluate("() => { Object.defineProperty(wilson.maison, 'on', { get: () => true, configurable: true }); wilson._toolAt = 0; wilson._outilRepAt = 0; wilson._maisonForceAt = 0; }")
         await page.wait_for_timeout(1200)
         await page.evaluate("window.__parle(900)"); await page.wait_for_timeout(950)
         n = len(logs); t0 = len(conn['texts'])

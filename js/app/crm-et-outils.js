@@ -405,12 +405,19 @@ export class CrmMethodes {
 
   // La maison (PLAN 7 bis, D7) : Wilson a compris la demande ; l'appli agit et lui rend le résultat.
   // Ce qu'il a demandé en dernier pour les lumières et les prises : « allume… » ou « éteins… » (rien si la phrase dit les deux).
-  _intentionMaison() {
+  _intentionMaison(appareil = '') {
     const now = performance.now();
     const h = (this._heard || []).slice().reverse().find((x) => now - x.t < 60000 && /allum|etein|eteign|coupe/.test(VP.plat(x.text)));
     if (!h) return null;
     const t = VP.plat(h.text), on = /allum/.test(t), off = /etein|eteign|coupe/.test(t);
-    return on && !off ? { action: 'allumer', dit: h.text } : off && !on ? { action: 'eteindre', dit: h.text } : null;
+    const v = on && !off ? { action: 'allumer', dit: h.text } : off && !on ? { action: 'eteindre', dit: h.text } : null;
+    // Journal du 02/12/26, 10h30:22-10h30:42 (tablette) : « Wilson allume la lumière jaune » → allumée ; puis il demande de
+    // l'éteindre, mais la transcription n'a gardé que « jeune » : « éteindre » refusé au nom de la phrase d'avant, Wilson a dit
+    // « C'est éteint » alors que rien n'était fait, et il a dû redire « Non, éteins-la ». Une demande d'un tour précédent
+    // déjà faite sur cet appareil ne s'oppose plus à une nouvelle commande pour lui (c'est une nouvelle demande).
+    if (v && appareil && h.n >= 0 && h.n !== this._turnN
+      && (this._maisonFaits || []).some((f) => f.appareil === appareil && f.action === v.action && f.n >= h.n && now - f.t < 60000)) return null;
+    return v;
   }
 
   async _maisonCmd(call) {
@@ -422,7 +429,7 @@ export class CrmMethodes {
     // voiture refusé (la phrase disait « éteins »), et Wilson a quand même annoncé « je lance le chauffage » : la voiture n'a
     // pas chauffé (09h58:43). Ce garde-fou ne vaut que pour les lumières et les prises : jamais pour la voiture ni un chauffage.
     const horsGarde = /voiture|climate|chauff|clim|degivr|thermostat|temperature/.test(VP.plat(String(a.appareil || '')));
-    const voulu = call.name === 'maison_commande' && ['allumer', 'eteindre'].includes(a.action) && !horsGarde ? this._intentionMaison() : null;
+    const voulu = call.name === 'maison_commande' && ['allumer', 'eteindre'].includes(a.action) && !horsGarde ? this._intentionMaison(String(a.appareil || '')) : null;
     if (voulu && voulu.action !== a.action) {
       this.log(`Maison : « ${a.action} ${a.appareil} » refusé — sa dernière demande était « ${voulu.dit.slice(0, 80)} »`, true);
       this.brain.respond([{ id: call.id, name: call.name, response: { result: `Refusé, RIEN n'a été fait pour cet appareil : il a demandé d'${voulu.action === 'eteindre' ? 'éteindre' : 'allumer'} (« ${voulu.dit.slice(0, 100)} »), pas d'${a.action === 'eteindre' ? 'éteindre' : 'allumer'}. Ne fais que ce qu'il a demandé, une seule fois par appareil, et ne dis jamais que c'est fait ou en route pour cet appareil.` } }]);
@@ -434,7 +441,10 @@ export class CrmMethodes {
     if (call.name === 'maison_commande') this.face.setEmotion('reflexion', 15000, 0.5);
     try {
       if (call.name === 'maison_etat') { info = await this.maison.etat(a.appareils || [], ctl.signal); ok = true; }
-      else { const r = await this.maison.commande(a, ctl.signal); info = r.info; ok = r.ok; if (r.ok && r.voiture) this._suiviVoiture(a); }
+      else {
+        const n = this._turnN, r = await this.maison.commande(a, ctl.signal); info = r.info; ok = r.ok; if (r.ok && r.voiture) this._suiviVoiture(a);
+        if (r.ok && ['allumer', 'eteindre'].includes(a.action)) { const F = this._maisonFaits = this._maisonFaits || []; F.push({ appareil: String(a.appareil || ''), action: a.action, n, t: performance.now() }); F.splice(0, F.length - 10); }   // 02/12/26
+      }
     } catch (e) { if (!this._searches.has(call.id)) return; this.log('Maison : ' + (e.message || e.name)); info = await this.maison.diag(e); }
     if (conv !== this.convId || !this._searches.has(call.id)) return;
     this._searches.delete(call.id); this._noteToolMs(performance.now() - t0);
