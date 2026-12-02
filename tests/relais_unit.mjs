@@ -54,7 +54,7 @@ await R.traiter(fileQ.shift());
 const rendu = envoyes.find((x) => x.action === 'claude_rendre');
 check('Relais : réponse rendue avec le secret, l\'id, ce qu\'il faut dire et la durée', rendu && rendu.secret === 'x'.repeat(40) && rendu.id === 'q1' && rendu.ok === true && /120/.test(rendu.dire) && rendu.etapes === 7 && typeof rendu.duree === 'number', JSON.stringify(rendu));
 const j = envoyes.find((x) => !x.action);
-check('Relais : question et réponse écrites dans le journal de Wilson', j && j.version === 'relais 13 · PC' && j.lignes.some((l) => /question reçue \(internet, en voiture\)/.test(l.m)) && j.lignes.some((l) => /réponse en \d+ s \(7 étape/.test(l.m)), JSON.stringify(j && j.lignes));
+check('Relais : question et réponse écrites dans le journal de Wilson', j && j.version === 'relais 14 · PC' && j.lignes.some((l) => /question reçue \(internet, en voiture\)/.test(l.m)) && j.lignes.some((l) => /réponse en \d+ s \(7 étape/.test(l.m)), JSON.stringify(j && j.lignes));
 check('Relais : plus rien en cours', R.enCours === 0);
 envoyes.length = 0;
 await R.traiter({ id: 'q2', type: 'internet', question: 'plante' });
@@ -81,7 +81,7 @@ const tours = (async () => { await new Promise((res) => setTimeout(res, 50)); R.
 await Promise.race([R.boucle(), new Promise((res) => setTimeout(res, 300))]); await tours;
 await new Promise((res) => setTimeout(res, 50));
 const pris = envoyes.find((x) => x.action === 'claude_prendre');
-check('Relais : attend une question 25 s, avec son secret et sa version', pris && pris.attente === 25 && pris.secret === 'x'.repeat(40) && pris.version === 'relais 13');
+check('Relais : attend une question 25 s, avec son secret et sa version', pris && pris.attente === 25 && pris.secret === 'x'.repeat(40) && pris.version === 'relais 14');
 check('Relais : la question prise est traitée', envoyes.some((x) => x.action === 'claude_rendre' && x.id === 'q3'));
 
 // ---------- Lot 4 : arrêt de tout l'arbre (W15), limite signalée au script (W16), effort réduit (W16) ----------
@@ -214,6 +214,50 @@ check('Relais : la question prise est traitée', envoyes.some((x) => x.action ==
   check('HA : PC sans réseau → on ne touche à rien', (await G.verifier({ pcEnLigne: false })) === 'pc hors ligne' && cmds.length === n1);
   haOk = true;
   check('HA : de nouveau là → noté au journal', (await G.verifier()) === 'ok' && notes.some((n) => /répond de nouveau/.test(n)));
+  // Relais 14 (02/12/26) : muet de 02h16 à 10h05, machine figée ; le relais, redémarré deux fois par une coupure Wi-Fi, avait
+  // oublié l'avoir vu répondre (« je ne touche à rien ») et le câble rebranché ne relance pas une machine figée.
+  {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-vu-'));
+    const fichier = path.join(dossier, 'ha-vu.json');
+    let t6 = 1e9, ok6 = true, en6 = true, acpiMarche = false; const c6 = [], n6 = [];
+    const fabrique = () => new GardeHA({ cfg: {}, vbox: 'VBoxManage', pauseMs: 0, attenteArretMs: 0, pasArretMs: 0, maintenant: () => t6, journal: (m) => n6.push(m),
+      lookup4: async () => { if (!ok6) throw new Error('ENOTFOUND'); return '192.0.2.20'; },
+      fetchImpl: async () => { if (!ok6) throw new TypeError('fetch failed'); return { status: 200 }; },
+      run: async (a) => { c6.push(a.join(' ')); if (a[2] === 'acpipowerbutton' && acpiMarche) en6 = false; if (a[2] === 'poweroff') en6 = false; if (a[0] === 'startvm') en6 = true;
+        return { ok: true, out: a[1] === 'vms' ? '"HomeAssistant" {1}\n' : a[1] === 'runningvms' ? (en6 ? '"HomeAssistant" {1}\n' : '') : '', err: '' }; } });
+    const G6 = fabrique().memoriser(fichier);
+    check('HA relais 14 : rien de gardé au départ (fichier absent) → pas encore vu', !G6.dejaVu && !fs.existsSync(fichier));
+    const lu = (await G6.verifier()) === 'ok' && JSON.parse(fs.readFileSync(fichier, 'utf8'));
+    check('HA relais 14 : vu répondre → gardé dans ha-vu.json (vu, IPv4, adresse)', lu && lu.vu === true && lu.vu4 === true && lu.ip === '192.0.2.20', JSON.stringify(lu));
+    // Le relais redémarre (nouvel objet) pendant que Home Assistant est muet.
+    ok6 = false;
+    const G7 = fabrique().memoriser(fichier);
+    check('HA relais 14 : après un redémarrage du relais, « déjà vu » est retrouvé', G7.dejaVu && G7.dejaVu4 && G7.ip === '192.0.2.20');
+    const r1 = await G7.verifier(); t6 += 5 * 60000; const r2 = await G7.verifier();
+    check('HA relais 14 : muet deux fois après le redémarrage du relais → câble rebranché (plus « je ne touche à rien »)', r1 === 'muet' && r2 === 'câble rebranché' && !n6.some((n) => /je ne touche à rien/.test(n)), [r1, r2, ...n6].join(' | '));
+    t6 += 5 * 60000;
+    check('HA relais 14 : toujours muet juste après → on attend (une action par 30 min)', (await G7.verifier()) === 'attente' && !c6.some((c) => /acpipowerbutton|poweroff/.test(c)));
+    t6 += HA_ACTION_MS;
+    const r3 = await G7.verifier();
+    const iA = c6.indexOf('controlvm HomeAssistant acpipowerbutton'), iP = c6.indexOf('controlvm HomeAssistant poweroff'), iS = c6.lastIndexOf('startvm HomeAssistant --type headless');
+    check('HA relais 14 : câble rebranché sans effet 30 min plus tard → arrêt propre, puis forcé (machine figée), puis redémarrée', r3 === 'redémarrée' && iA >= 0 && iP > iA && iS > iP && en6
+      && n6.some((n) => /machine virtuelle redémarrée \(arrêt propre sans effet en 3 min, arrêt forcé\)/.test(n)), [r3, c6.join(' | ')].join(' — '));
+    ok6 = true; t6 += 5 * 60000;
+    check('HA relais 14 : revenu → noté, le compteur du câble est remis à zéro', (await G7.verifier()) === 'ok' && G7.cableAt === 0 && n6.some((n) => /répond de nouveau/.test(n)));
+    // Nouvelle panne : le câble d'abord (souvent suffisant), puis un arrêt propre qui marche → pas d'arrêt forcé.
+    ok6 = false; acpiMarche = true; c6.length = 0; t6 += HA_ACTION_MS;
+    await G7.verifier(); t6 += 5 * 60000;
+    const r4 = await G7.verifier(); t6 += HA_ACTION_MS;
+    const r5 = await G7.verifier();
+    check('HA relais 14 : nouvelle panne → câble d\'abord, puis arrêt propre réussi : jamais d\'arrêt forcé', r4 === 'câble rebranché' && r5 === 'redémarrée' && c6.includes('controlvm HomeAssistant acpipowerbutton') && !c6.includes('controlvm HomeAssistant poweroff')
+      && n6.some((n) => /redémarrée \(arrêt propre\)/.test(n)), [r4, r5, c6.join(' | ')].join(' — '));
+    const G8 = fabrique();
+    check('HA relais 14 : sans fichier demandé (tests, essais), rien n\'est écrit', (G8._ecrire(), !G8.fichier));
+    fs.writeFileSync(fichier, 'pas du json');
+    const G9 = fabrique().memoriser(fichier);
+    check('HA relais 14 : ha-vu.json abîmé → ignoré (pas encore vu), sans erreur', !G9.dejaVu && !G9.ip);
+    fs.rmSync(dossier, { recursive: true, force: true });
+  }
   // 14/11/26 : Home Assistant répond (IPv6, Tailscale) mais n'a plus d'IPv4 → appareils « injoignables », voyants au vert.
   {
     let t4 = 1e9, v6 = true, v4 = true; const c4 = [], n4 = [];
