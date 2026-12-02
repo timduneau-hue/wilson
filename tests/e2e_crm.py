@@ -146,7 +146,8 @@ async def main():
         r = await tool('crm_confirmer', {}, 'c12')
         check('Rien en attente : une 2e confirmation n\'écrit rien (et ne fait rien redire : « déjà enregistré », 04/11/26)', r and 'DÉJÀ ENREGISTRÉ' in r and len(sc['writes']) == 1, str(r)[:80])
         # Journal du 18/11/26, 11h24 : tâche enregistrée pour vendredi, puis corrigée → une 2e s'ajoutait, la 1re restait sans qu'il le sache
-        r = await tool('crm_noter', {'type': 'tache', 'client': 'Gaudin', 'texte': 'Rappeler pour le devis volets', 'date': 'demain'}, 'c12b')
+        # « vendredi » (pas « demain ») : un mercredi, « demain » est ce même jeudi, et la tâche serait exactement la même (02/12/26)
+        r = await tool('crm_noter', {'type': 'tache', 'client': 'Gaudin', 'texte': 'Rappeler pour le devis volets', 'date': 'vendredi'}, 'c12b')
         check('Tâche refaite juste après pour le même client : prévenu que la précédente est déjà enregistrée et reste (à supprimer dans le CRM)', r and 'DÉJÀ enregistré' in r and 'pourra la supprimer dans le CRM' in r and len(sc['writes']) == 1, str(r)[:400])
         await page.evaluate("wilson.crm.pending = null; wilson.hideCard('confirm')")
 

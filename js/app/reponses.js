@@ -481,7 +481,11 @@ export class ReponsesMethodes {
   _maisonSansOutil(user, wilson) {
     if (!this.maison || !this.maison.on || !VP.demandeMaison(user) || !VP.annonceMaisonFaite(wilson)) return false;
     const now = performance.now();
-    if (now - (this._toolAt || 0) < 15000 || now - (this._maisonForceAt || 0) < 30000) return false;
+    // Journal du 02/12/26, 10h21:17-10h21:40 (tablette) : « Allume la télé Wilson » → télé allumée, mais en 17 s (réveil par le
+    // réseau) ; l'outil demandé il y a plus de 15 s, « C'est fait » a été pris pour une annonce sans outil : commande refaite et
+    // « C'est fait » dit deux fois. Le résultat d'un outil rendu il y a moins de 15 s (ou un outil en cours) compte aussi.
+    const outil = Math.max(this._toolAt || 0, this._outilRepAt || 0);
+    if (now - outil < 15000 || (this._searches && this._searches.size) || now - (this._maisonForceAt || 0) < 30000) return false;
     this._maisonForceAt = now;
     this.log(`Maison : « ${wilson.slice(0, 60)} » dit sans avoir rien commandé (aucun outil) — je lui fais faire pour de bon`, true);
     this.brain.sendText(`[ATTENTION : tu viens de dire que c'était fait, mais tu n'as appelé AUCUN outil : RIEN n'a été fait dans la maison. Appelle maintenant maison_commande pour sa demande (« ${String(user).slice(0, 160)} »), sans rien dire avant, puis dis seulement le résultat en quelques mots.]`);
