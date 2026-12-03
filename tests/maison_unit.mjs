@@ -93,6 +93,28 @@ t(MAISON_TOOL.name === 'maison' && MAISON_TOOL.parameters.required[0] === 'deman
   const faits = appels.slice(n1).map((a) => a[0] + ' ' + (a[1].entity_id || '') + (a[1].temperature != null ? ' ' + a[1].temperature : ''));
   t(r.ok && r.voiture && faits[0] === 'climate/set_temperature climate.voiture_chauffage 28' && faits.includes('switch/turn_on switch.voiture_degivrage_avant') && faits.includes('switch/turn_on switch.voiture_degivrage_arriere') && !faits.some((f) => /salon/.test(f)) && /je te dirai si elle refuse/.test(r.info),
     '« chauffe la voiture » : à fond (28 °C, en °C) + 2 dégivrages : ' + JSON.stringify(faits));
+  // Remarque du 03/12/26 : chauffer la voiture lance toujours les dégivrages avant et arrière, même avec une température,
+  // et en mode économique (phrase pour Home Assistant) aussi, sans passer par son assistant (qui n'allume que le chauffage).
+  let nX = appels.length;
+  r = await m2.commande({ appareil: 'climate.voiture_chauffage', action: 'temperature', valeur: '22' });
+  let fx = appels.slice(nX).map((a) => a[0] + ' ' + (a[1].entity_id || '') + (a[1].temperature != null ? ' ' + a[1].temperature : ''));
+  t(r.ok && r.voiture && fx[0] === 'climate/set_temperature climate.voiture_chauffage 22' && fx.includes('switch/turn_on switch.voiture_degivrage_avant') && fx.includes('switch/turn_on switch.voiture_degivrage_arriere') && /22 °C/.test(r.info),
+    '« chauffe la voiture à 22 » : 22 °C + 2 dégivrages (03/12/26) : ' + JSON.stringify(fx));
+  const convs = []; const fC = globalThis.fetch;
+  globalThis.fetch = async (url, o) => { if (url.endsWith('/api/conversation/process')) { convs.push(JSON.parse(o.body).text); return { status: 200, ok: true, json: async () => ({ response: { response_type: 'action_done', speech: { plain: { speech: 'Fait' } } } }) }; } return fC(url, o); };
+  nX = appels.length;
+  r = await m2.dire('chauffe la voiture');
+  fx = appels.slice(nX).map((a) => a[0] + ' ' + (a[1].entity_id || '') + (a[1].temperature != null ? ' ' + a[1].temperature : ''));
+  t(r.ok && r.voiture && !convs.length && fx[0] === 'climate/set_temperature climate.voiture_chauffage 28' && fx.includes('switch/turn_on switch.voiture_degivrage_avant') && fx.includes('switch/turn_on switch.voiture_degivrage_arriere') && /à fond, avec les dégivrages avant et arrière/.test(r.dire) && /je te dirai si elle refuse/.test(r.dire),
+    'mode économique, « chauffe la voiture » : à fond + 2 dégivrages, sans l\'assistant de Home Assistant (03/12/26) : ' + JSON.stringify(fx) + ' ' + r.dire);
+  nX = appels.length;
+  r = await m2.dire('démarre la voiture à 20 degrés dans 10 minutes');
+  fx = appels.slice(nX).map((a) => a[0] + ' ' + (a[1].entity_id || '') + (a[1].temperature != null ? ' ' + a[1].temperature : ''));
+  t(r.ok && fx[0] === 'climate/set_temperature climate.voiture_chauffage 20' && fx.filter((f) => /switch\/turn_on/.test(f)).length === 2 && /à 20 degrés/.test(r.dire), 'mode économique, « démarre la voiture à 20 degrés » : 20 °C + dégivrages : ' + JSON.stringify(fx));
+  nX = appels.length;
+  r = await m2.dire('éteins le chauffage de la voiture'); await m2.dire('allume la lumière du salon');
+  t(convs.length === 2 && appels.length === nX, 'mode économique : « éteins le chauffage de la voiture » et la lumière passent encore par l\'assistant de Home Assistant : ' + JSON.stringify(convs));
+  globalThis.fetch = fC;
   const n2 = appels.length;
   r = await m2.commande({ appareil: 'switch.voiture_degivrage_avant', action: 'allumer' });
   t(r.ok && r.voiture && /mise en marche demandée/.test(r.info) && !/éteint/.test(r.info), 'dégivrage de la voiture : « demandé », pas « éteint » (11h10) : ' + r.info);

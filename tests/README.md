@@ -135,4 +135,6 @@ Réponse du 28/11/26 19h02 à la question q261127a (appeler aussi les gens du r�
 
 Remarque du 30/11/26 11h33 : « J'ai posé deux fois de suite la même question sur l'éclairage du salon (lustre contre lampe jaune) » (téléphone, en voiture ; le PC de la maison était absent) — corrigée en 1.45.38 : « laisse tomber », « oublie », « pas la peine » juste après une question de Claude = sa réponse, rangée tout de suite ; question jamais glissée pendant une recherche en arrière-plan (elle était redite avec la réponse du CRM).
 
+Remarque du 03/12/26 09h08 : chauffer la voiture le matin depuis la tablette doit aussi lancer les dégivrages avant et arrière — corrigée en 1.46.5 (`maison_unit.mjs`) : avec une température dite (« chauffe la voiture à 22 ») les dégivrages partent aussi, et en mode économique « chauffe / démarre la voiture » suit la même règle au lieu de passer par l'assistant de Home Assistant (qui n'allumait que le chauffage).
+
 Remarque du 30/11/26 11h34 : « L'ordinateur de la maison ne répond pas souvent, c'est la troisième fois que ça arrive » — pas de correction dans le code : le PC de la maison ne s'est plus manifesté auprès du script depuis le 25/11/26 vers 10h15 (« jamais vu » toute la journée du 30/11/26) ; il faut le rallumer ou relancer son relais (prévenu par notification).

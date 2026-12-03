@@ -340,7 +340,10 @@ export class Maison {
         if (Number.isFinite(t)) {
           const c = Math.max(lo, Math.min(hi, Math.round(t)));
           await svc('climate', 'set_temperature', { temperature: this._versHA(c), hvac_mode: marche });
-          return { ok: true, voiture, info: `${e.nom} : mise en marche demandée, à ${c} °C${c !== Math.round(t) ? ` (${lo} à ${hi} °C possibles)` : ''}.${suite}` };
+          // Remarque du 03/12/26 (« quand je demande de chauffer la voiture, le dégivrage avant et arrière doit se mettre
+          // automatiquement ») : « chauffe la voiture à 22 » lance aussi les dégivrages, pas seulement « chauffe la voiture ».
+          const f = voiture ? await tous('turn_on') : [];
+          return { ok: true, voiture, info: `${e.nom} : mise en marche demandée, à ${c} °C${c !== Math.round(t) ? ` (${lo} à ${hi} °C possibles)` : ''}${f.length ? `, ainsi que ${f.join(' et ')}` : ''}.${suite}` };
         }
         if (action === 'temperature') return { ok: false, info: 'Il manque la température : demande-lui combien de degrés.' };
         await svc('climate', 'set_hvac_mode', { hvac_mode: marche });
@@ -509,6 +512,8 @@ export class Maison {
     if (!this.on) return { ok: false, dire: "La maison n'est pas encore reliée : il faut l'adresse de Home Assistant et le jeton dans mes réglages." };
     const t0 = performance.now();
     try {
+      const v = await this._chauffeVoiture(demande, signal);
+      if (v) return v;
       const r = await this._fetch('/api/conversation/process', { method: 'POST', signal, body: { text: String(demande || '').trim(), language: 'fr' } });
       if (r.status === 401 || r.status === 403) return { ok: false, dire: "Home Assistant refuse mon jeton d'accès : il faut en recréer un et le recoller dans mes réglages." };
       if (!r.ok) return { ok: false, dire: `Home Assistant n'a pas pu traiter la demande (erreur ${r.status}).` };
@@ -531,6 +536,24 @@ export class Maison {
       this.log('Maison : ' + (e.message || e.name));
       return { ok: false, dire: await this.diag(e) };
     }
+  }
+
+  // Remarque du 03/12/26 (« quand je demande de chauffer la voiture sur la tablette, le dégivrage avant et arrière doit se
+  // mettre automatiquement ») : en mode économique, la phrase partait à l'assistant de Home Assistant, qui n'allume que le
+  // chauffage. « Chauffe / démarre / dégivre la voiture » suit maintenant la même règle que le mode direct (à fond, ou la
+  // température dite, + dégivrages avant et arrière). null : ce n'est pas ça (ou pas de chauffage de voiture) → voie normale.
+  async _chauffeVoiture(demande, signal) {
+    const n = norm(demande);
+    if (!/voiture|bagnole/.test(n) || !/chauff|demarr|degivr/.test(n) || /eteins|eteindre|arrete|coupe|stop/.test(n)) return null;
+    const inv = await this._inv(signal);
+    const e = inv.find((x) => x.domaine === 'climate' && this._voiture(x));
+    if (!e) return null;
+    const m = n.match(/\b(\d{2}) ?(degres?|c)\b/) || n.match(/\ba (\d{2})\b(?! ?(h|heures?|min|minutes?|mn)\b)/), temp = m && +m[1] >= 10 && +m[1] <= 35 ? m[1] : '';
+    const t0 = performance.now(), r = await this._agir(e, temp ? 'temperature' : 'allumer', temp, inv, signal);
+    this.log(`Maison : « ${demande} » → ${e.nom} : ${r.ok ? 'ok' : 'échec'} — ${r.info} (${((performance.now() - t0) / 1000).toFixed(1)} s)`, true);
+    if (!r.ok) return { ok: false, dire: r.info };
+    const deg = /ainsi que/.test(r.info) ? ', avec les dégivrages avant et arrière' : '';
+    return { ok: true, voiture: true, appareil: e.id, dire: `Je lance le chauffage de la voiture ${temp ? 'à ' + temp + ' degrés' : 'à fond'}${deg}. Elle met jusqu'à une minute : je te dirai si elle refuse.` };
   }
 
   async _raccourci(demande, signal) {
