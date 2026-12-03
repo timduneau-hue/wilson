@@ -47,8 +47,29 @@ export function parleEcriture(t) { return annonceBrouillon(t) || annonceEcriture
 export function confirmeEcriture(t) { const x = plat(t); return /\benregistre(e|es|s)?\b|\bc'est (note|fait|pret)\b/.test(x) && !/\b(pas|rien|jamais|plus)\b[^.!?]{0,25}(enregistr|note|fait)|\?\s*$/.test(x); }
 export function annonceEcritureFaite(t) { return /\b(c'est (enregistre|ajoute|cree)|j'ai (ajoute|enregistre|cree|prepare)|c'est pret dans (le|ton) crm)\b/.test(plat(t)); }
 // Une écriture demandée (visite, compte rendu, tâche, rendez-vous) : jamais l'analyste (lecture seule) à sa place.
+// Journal du 03/12/26, 15h28:50 : « Indique-moi mes rendez-vous » (il demandait sa journée) pris pour une écriture : crm_noter
+// exigé, et Gemini a préparé une « Visite » chez un client « Inconnu ». « Indique-moi / dis-moi » demande une information.
 export function estEcriture(t) {
-  return /\b(note|notes|noter|enregistre|enregistrer|indique|indiquer|ajoute|ajouter|mets|mettre|marque|marquer|compte[- ]rendu|tache|cree|creer)\b|j'ai vu|je suis passe|je reviens de/.test(plat(t));
+  const x = plat(t).replace(/\bindiques?[- ]moi\b/g, ' ');
+  return /\b(note|notes|noter|enregistre|enregistrer|indique|indiquer|ajoute|ajouter|mets|mettre|marque|marquer|compte[- ]rendu|tache|cree|creer)\b|j'ai vu|je suis passe|je reviens de/.test(x);
+}
+// Une question sur sa journée, ses rendez-vous, son planning (lecture) : crm_agenda y répond (journal du 03/12/26, 15h28).
+export function questionAgenda(t) {
+  const x = plat(t);
+  if (estEcriture(t) || estItineraire(t)) return false;
+  return /\b(rendez-vous|rendez vous|rdv|planning|agenda|programme|ma journee|mon emploi du temps)\b/.test(x);
+}
+// Le reste du jour, à l'heure qu'il est (journal du 03/12/26, 15h28:37 : « mon planning ce soir ? » à 15h28 → « trois
+// rendez-vous sans heure », sans celui de 16h00). Rien si aucun rendez-vous n'a d'heure.
+export function resteDuJour(rdv, maintenant = new Date()) {
+  const min = maintenant.getHours() * 60 + maintenant.getMinutes();
+  const nom = (r) => [r.heure, String(r.contact || '').trim(), r.societe ? `(${r.societe})` : ''].filter(Boolean).join(' ');
+  const l = (rdv || []).filter((r) => r && r.societe).map((r) => { const m = /(\d{1,2})\s*h\s*(\d{2})?/.exec(String(r.heure || '')); return { r, m: m ? +m[1] * 60 + +(m[2] || 0) : null }; });
+  const avec = l.filter((x) => x.m != null).sort((a, b) => a.m - b.m);
+  if (!avec.length) return '';
+  const passes = avec.filter((x) => x.m < min).map((x) => nom(x.r)), venir = avec.filter((x) => x.m >= min).map((x) => nom(x.r)), sans = l.filter((x) => x.m == null).length;
+  const h = `${maintenant.getHours()}h${String(maintenant.getMinutes()).padStart(2, '0')}`;
+  return `Il est ${h}. Rendez-vous à heure fixe encore à venir aujourd'hui : ${venir.length ? venir.join(' ; ') : 'aucun'}${passes.length ? `. Déjà passés : ${passes.join(' ; ')}` : ''}${sans ? `. Sans heure : ${sans}` : ''}. Pour « ce soir », « cet après-midi » ou « tout à l'heure », cite d'abord ceux encore à venir.`;
 }
 export function estItineraire(t) {
   const x = plat(t);

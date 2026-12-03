@@ -191,7 +191,10 @@ export class CrmMethodes {
   async _journee(jour, signal) {
     const d = parseJour(jour || "aujourd'hui") || new Date(), iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const google = this.remote.on ? Promise.race([this.remote.ask({ action: 'agenda_lire', du: iso, jours: 1, tous: true }).catch(() => null), sleep(6000).then(() => null)]) : Promise.resolve(null);
-    const [r, g] = await Promise.all([this.crm.agenda(jour, signal), google]);
+    const [r0, g] = await Promise.all([this.crm.agenda(jour, signal), google]);
+    // Aujourd'hui : ce qui reste à venir à l'heure qu'il est (journal du 03/12/26, 15h28 : le rendez-vous de 16h00 oublié pour « ce soir »).
+    const reste = r0 && r0.ok && d.toDateString() === new Date().toDateString() ? VP.resteDuJour(r0.rdv || [], new Date()) : '';
+    const r = reste ? { ...r0, texte: `${r0.texte}\n${reste}` } : r0;
     if (!r || !r.ok || !g || !g.ok) return r;
     const n = (x) => VP.plat(x).replace(/[^a-z0-9]+/g, ' ').trim(), crm = (r.rdv || []).flatMap((x) => [n(x.societe), n(String(x.contact || '').replace(/^(m|mme|mr)\s+/i, ''))]).filter((x) => x.length >= 3);
     const ev = (g.evenements || []).filter((e) => { const t = n(e.titre); return t && !crm.some((c) => t.includes(c) || c.includes(t)); });

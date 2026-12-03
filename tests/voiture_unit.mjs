@@ -262,5 +262,19 @@ for (const t of ["pour mon client là que je vais voir. Je lui avais fait un ema
 for (const t of ["C'est quoi l'adresse mail de Monsieur Martin ?", 'Dernières commandes de Dupont', "Donne-moi l'adresse e-mail d'Aurélien.", 'Ajoute une tâche pour Monsieur Martin.'])
   check(`pas une demande sur ses e-mails : « ${t.slice(0, 50)} »`, !V.parleMails(t));
 
+// Journal du 03/12/26 (1.46.5, téléphone en voiture)
+check('15h28:50 : « Indique-moi mes rendez-vous » n\'est pas une écriture', !V.estEcriture('Oui, ben donne-moi mon rendez-moi mes Indique-moi mes rendez-vous.'));
+check('… « indique que j\'ai vu Christophe » en reste une', V.estEcriture("Indique que j'ai vu Christophe chez Gallais"));
+check('… « ajoute un rendez-vous » reste une écriture, pas une question sur l\'agenda', V.estEcriture('Ajoute un rendez-vous avec Gallais jeudi à 10h') && !V.questionAgenda('Ajoute un rendez-vous avec Gallais jeudi à 10h'));
+check('… « indique-moi mes rendez-vous », « c\'est quoi mon planning ce soir » → question sur l\'agenda', V.questionAgenda('Indique-moi mes rendez-vous.') && V.questionAgenda("C'est quoi mon planning ce soir là ?"));
+check('… « emmène-moi au prochain rendez-vous » reste un itinéraire', !V.questionAgenda('Emmène-moi au prochain rendez-vous.'));
+{
+  const rdv = [{ heure: '14h00', contact: 'M A', societe: 'SOC A' }, { heure: '16h00', contact: 'M B', societe: 'SOC B' }, { heure: '', contact: 'M C', societe: 'SOC A' }, { heure: '', contact: 'M D', societe: 'SOC A' }];
+  const r = V.resteDuJour(rdv, new Date(2026, 11, 3, 15, 28));
+  check('15h28:37 : à 15h28, le rendez-vous de 16h00 est « encore à venir », celui de 14h00 « déjà passé »', /encore à venir aujourd'hui : 16h00 M B \(SOC B\)\./.test(r) && /Déjà passés : 14h00 M A \(SOC A\)/.test(r) && /Sans heure : 2/.test(r) && r.startsWith('Il est 15h28'), r);
+  check('… le soir, plus rien à venir : « aucun »', /encore à venir aujourd'hui : aucun/.test(V.resteDuJour(rdv, new Date(2026, 11, 3, 18, 5))));
+  check('… aucun rendez-vous à heure fixe : rien ajouté', V.resteDuJour([{ heure: '', societe: 'X' }], new Date()) === '');
+}
+
 console.log(`\n${ok}/${ok + ko} vérifications réussies`);
 process.exit(ko ? 1 : 0);

@@ -333,6 +333,7 @@ export class ReponsesMethodes {
     const quoi = VP.estItineraire(user) || VP.annonceGuidage(dit) ? 'itineraire avec le nom du client (rien n\'est lancé tant que l\'outil ne l\'a pas fait)'
       : mails ? 'mails avec sa demande complète (ses e-mails ne sont pas dans le CRM : Claude, sur l\'ordinateur de la maison, lit sa messagerie)'
       : ecrit ? 'crm_noter avec ce qu\'il t\'a dicté (rien n\'est préparé dans le CRM tant que crm_noter ne l\'a pas fait ; une visite : type compte_rendu, échange visite, texte « Visite » et les personnes vues), puis relis-lui la phrase préparée'
+      : VP.questionAgenda(user) ? 'crm_agenda avec le jour qu\'il demande (vide = aujourd\'hui)'
       : VP.questionContacts(user) ? 'crm_contacts avec le nom du client'
       : /contact|telephone|numero|adresse|fiche|derniere visite|qui (est|sont)/.test(u) ? 'crm_client avec le nom du client'
       : 'crm_question avec sa question complète';
@@ -347,7 +348,19 @@ export class ReponsesMethodes {
     }
     this.log('Verrou de vérité : deux fois sans outil — je pose moi-même sa question à l\'analyste du CRM', true);
     this._vvDicte('[Dis-lui seulement : « Je cherche dans le CRM, je te dis dès que j\'ai. » Rien d\'autre.]');
-    this._analyseDirecte(user);
+    this._analyseDirecte(this._questionAvecSuite(user));
+  }
+  // Journal du 03/12/26, 10h40:41 : la question posée à l'analyste était seulement « Ce n'est pas ça. » (sa dernière phrase),
+  // et Claude a dû redemander « tu cherchais quoi exactement, et pour quel client ? ». Ses phrases d'avant dans cette même
+  // discussion (2 min, 4 au plus) accompagnent sa dernière phrase.
+  _questionAvecSuite(user) {
+    const u = String(user || '').trim(), now = performance.now(), debut = this._convAt || 0;
+    const avant = (this._heard || []).filter((h) => h.t >= debut && now - h.t < 120000).map((h) => String(h.text || '').trim()).filter((t) => t && t !== u);
+    const l = [...new Set(avant)].slice(-3);
+    if (!l.length) return u;
+    let q = `${u} (ce qu'il a dit juste avant, du plus ancien au plus récent : « ${l.join(' » ; « ')} »)`;
+    while (q.length > 600 && l.length > 1) { l.shift(); q = `${u} (ce qu'il a dit juste avant, du plus ancien au plus récent : « ${l.join(' » ; « ')} »)`; }
+    return q.slice(0, 600);
   }
   // Phrase dictée par l'appli : elle peut être dite telle quelle.
   _vvDicte(texte) { this._vvHerite = null; this._vvTour(); this._vvFonde('une phrase dictée'); this.brain.sendText(texte); }
