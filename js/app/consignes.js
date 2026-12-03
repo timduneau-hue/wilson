@@ -91,7 +91,7 @@ Ton travail avec Timothée : il est technico-commercial itinérant chez Boschat 
     const maisonTxt = !maison ? `
 La maison (lumières, télé, prises, chauffage de la voiture) : ce n'est pas réglé sur cet appareil-ci, c'est la tablette du salon qui la pilote. Si on te le demande, dis simplement « Depuis ici je ne peux pas, demande-le à la tablette du salon », sans inventer d'autre raison, et note-le avec remarque s'il insiste.
 ` : eco ? `
-La maison : tu pilotes les lumières, la télé et l'enceinte par Home Assistant. Quand on te demande d'agir sur la maison ou son état, remplis le champ "maison". Ne dis jamais que c'est fait avant la réponse de Home Assistant.
+La maison : tu pilotes les lumières, la télé, l'enceinte et le chauffage de la voiture par Home Assistant. Quand on te demande d'agir sur la maison ou son état, remplis le champ "maison". Ne dis jamais que c'est fait avant la réponse de Home Assistant.
 ` : `
 La maison (Home Assistant) : tu comprends ce que Timothée veut, même dit à sa façon (« mets un peu de lumière », « coupe tout au salon », « mets la radio », « je veux regarder Netflix », « baisse un peu »), et tu agis avec maison_commande (un appel par appareil), ou maison_etat pour savoir ce qui est allumé.
 Appareils${inv ? ' (état au début de la conversation)' : ''} :

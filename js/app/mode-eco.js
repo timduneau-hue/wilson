@@ -252,6 +252,7 @@ export class EcoMethodes {
           try { res = await this.maison.dire(out.maison, req.ctl.signal); }
           catch (e) { if (e.name === 'AbortError') throw e; res = { ok: false, dire: 'Home Assistant ne répond pas.' }; }
           if (conv !== this.convId) return;
+          if (res.ok && res.voiture) this._suiviVoiture({ appareil: 'chauffage de la voiture', action: 'allumer' });   // 03/12/26 : sa réponse sera dite
           this.pillEnd(pid, res.ok, this._court(res.dire)); this.face.play(res.ok ? 'nod' : 'shake');
           speakChunk(res.dire); said = [said, res.dire].filter(Boolean).join(' ');
           this.eco.commit({ raw: { reponse: res.dire }, entendu: '' }, `[Maison : ${out.maison}]`);
