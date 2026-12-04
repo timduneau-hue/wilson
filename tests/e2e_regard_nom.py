@@ -127,6 +127,9 @@ async def main():
         joue, _ = await tour(page, conn, 'Wilson, quelle heure est-il ?', 'Il est dix heures.')
         check('« Wilson, quelle heure est-il ? » : réponse jouée', joue > 0, f'{joue} morceau(x)')
         check('… prénom noté au journal, discussion engagée (30 s de marge sur la tablette)', any('« Wilson » entendu' in l for l in logs) and await page.evaluate('!wilson._nomAttendu() && wilson._graceRegard() === 30000'))
+        gardes = await page.evaluate("wilson.memory.log.map((e) => e.user || '')")
+        check('Phrases sans « Wilson » (avec ou sans réponse prête) jamais gardées pour la mémoire, la phrase avec le prénom oui (journal du 04/12/26, 22h31)',
+              not any('match' in x or 'lumière du salon' in x for x in gardes) and any('quelle heure' in x for x in gardes), str(gardes[-4:]))
 
         # 5. Une fois suffit : la suite sans le prénom reçoit une réponse.
         joue, _ = await tour(page, conn, 'Et demain il fera beau ?', 'Oui, grand soleil.')

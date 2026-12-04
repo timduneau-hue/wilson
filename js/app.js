@@ -39,7 +39,7 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.46.6';
+const VERSION = '1.46.7';
 
 class App {
   constructor() {
@@ -1172,7 +1172,11 @@ class App {
       // Google : elle n'entrait pas dans les derniers échanges, et la discussion suivante ne la connaissait pas.
       const DT = this._demandeTexte;
       const userLog = user || (DT && DT.conv === this.convId && !DT.note && DT.texte ? (DT.note = true, DT.texte) : '');
-      if (userLog || wilson) this.memory.addExchange(userLog, wilson, this.famille._parle());
+      // Journal du 04/12/26, 22h31 (tablette) : une phrase dite sans « Wilson », restée sans réponse, entrait quand même dans
+      // les derniers échanges, et la passe de mémoire en a tiré un souvenir. Comme en mode économique (« ni gardé pour la
+      // suite ») et comme quand il avait une réponse prête : ce qui n'est pas pour lui n'est pas gardé.
+      const pasPourLui = user && !wilson && this._nomBloque();
+      if ((userLog || wilson) && !pasPourLui) this.memory.addExchange(userLog, wilson, this.famille._parle());
       if (wilson) { (this._ditWilson = this._ditWilson || []).push({ t: performance.now(), text: wilson }); this._ditWilson.splice(0, this._ditWilson.length - 8); }
       if (wilson) this._aDireDit(wilson, coupee);                               // réponse attendue enfin donnée ?
       if (wilson) this._verifierChiffres(wilson);                               // chiffre inventé ? (journal du 05/11/26)
