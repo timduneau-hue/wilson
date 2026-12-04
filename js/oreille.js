@@ -256,5 +256,7 @@ export class Oreille {
 // Le nom de Wilson dans une transcription (vérification de Gemini, C6) : « Wilson », « Vilson », « Wilsonne »…
 export function nomDit(txt) {
   const t = String(txt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  return /\b(w|v|ou)h?il+s[oa]n+e?\b|\bwills?on\b|\bwilso\b/.test(t);
+  // 04/12/26 : sur la tablette, Gemini a écrit « Ça va Watson ? » et « Det var Olsen. » pour « Wilson », et il s'est tu.
+  // « Watson », « Olsen / Olson » et « Wilsen » comptent donc aussi (jamais « Nelson » ni « Wilfried »).
+  return /\b(w|v|ou)h?il+s[oae]n+e?\b|\bwills?on\b|\bwilso\b|\bwatson\b|\bols[eo]n\b/.test(t);
 }
