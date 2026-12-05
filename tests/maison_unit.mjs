@@ -238,4 +238,40 @@ t(MAISON_TOOL.name === 'maison' && MAISON_TOOL.parameters.required[0] === 'deman
   t(!c._verifie({ id: 'media_player.television', domaine: 'media_player', nom: 'Télé' }, false, 'Télé : injoignable').ok, 'télé injoignable juste après la commande : jamais « ok »');
   globalThis.fetch = f0;
 }
+// Journal du 05/12/26, 19h16:30 : « allumer » la télé et « appli YouTube » demandés à 2 s d'écart, exécutés en même temps :
+// deux allumages envoyés, télé restée « éteint », YouTube « pas allumée à temps ». Ils passent maintenant l'un après l'autre.
+{
+  const E = [
+    { entity_id: 'media_player.television', state: 'off', attributes: { friendly_name: 'Télé' } },
+    { entity_id: 'remote.television', state: 'off', attributes: { friendly_name: 'Télé (télécommande)' } },
+  ];
+  const f0 = globalThis.fetch; const svc = [];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  globalThis.fetch = async (url, o) => {
+    if (url.endsWith('/api/config')) return { status: 200, ok: true, json: async () => ({}) };
+    if (url.endsWith('/api/states')) return { status: 200, ok: true, json: async () => E };
+    if (url.includes('/api/states/')) { const id = url.split('/api/states/')[1]; return { status: 200, ok: true, json: async () => E.find((x) => x.entity_id === id) }; }
+    if (url.endsWith('/api/template')) return { status: 200, ok: true, text: async () => E.map((e) => `${e.entity_id}||False|False`).join('\n'), json: async () => '' };
+    if (url.includes('/api/services/')) {
+      const nom = url.split('/api/services/')[1], b = JSON.parse(o.body); svc.push(nom + (b.activity ? ' ' + b.activity : ''));
+      if (nom === 'media_player/turn_on' || (nom === 'remote/turn_on' && !b.activity)) {
+        // Allumage par la touche marche : elle bascule (un 2e appui pendant le démarrage la rééteint).
+        const allume = E[0].state === 'off'; setTimeout(() => { E[0].state = E[1].state = allume ? 'on' : 'off'; }, 60);
+      }
+      if (nom === 'remote/turn_on' && b.activity) setTimeout(() => { E[1].attributes.current_activity = 'com.google.android.youtube.tv'; }, 30);
+      return { status: 200, ok: true, json: async () => [] };
+    }
+    return { status: 404, ok: false, json: async () => ({}) };
+  };
+  const c = new Maison({ settings: { haUrl: 'https://ha.exemple.ts.net', haToken: 'bon' } });
+  c._attendre = async (id, cond, ms) => { for (let i = 0; i < 20; i++) { const x = E.find((y) => y.entity_id === id); if (cond(x)) return x; await sleep(25); } return E.find((y) => y.entity_id === id); };
+  await c.rafraichir();
+  const [r1, r2] = await Promise.all([
+    c.commande({ appareil: 'media_player.television', action: 'allumer' }),
+    sleep(5).then(() => c.commande({ appareil: 'media_player.television', action: 'appli', valeur: 'YouTube' })),
+  ]);
+  t(r1.ok && r2.ok && /YouTube est ouvert/.test(r2.info) && E[0].state === 'on' && svc.filter((s) => /turn_on$/.test(s)).length === 1,
+    'télé allumée puis YouTube demandés ensemble (05/12/26, 19h16) : l\'un après l\'autre, un seul allumage, YouTube ouvert : ' + JSON.stringify({ svc, r2, etat: E[0].state }));
+  globalThis.fetch = f0;
+}
 console.log(`${ok}/${ok + ko} OK`); process.exit(ko ? 1 : 0);
