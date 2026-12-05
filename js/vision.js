@@ -94,8 +94,15 @@ export class Vision {
 
   _loop() {
     clearTimeout(this._timer);
-    this._timer = setTimeout(() => this._loop(), Math.max(1000 / this.fps, (this.stats.last || 0) * 1.5));   // ≤ 2/3 d'un cœur
+    const pas = Math.max(1000 / this.fps, (this.stats.last || 0) * 1.5);
+    this._timer = setTimeout(() => this._loop(), pas);   // ≤ 2/3 d'un cœur
     const now = performance.now();
+    // La tablette elle-même était figée (journal du 03/12/26 : 56 gels de 10 à 75 s, 69 relances de l'analyse) : la boucle
+    // n'a pas tourné, le résultat attend peut-être derrière. Ce n'est pas l'analyse qui est bloquée : on ne la relance pas
+    // (une relance recharge tous ses modèles et charge encore plus une tablette déjà à la peine).
+    const ecart = now - (this._loopAt || now); this._loopAt = now;
+    if (ecart > (this._pas || pas) + 2500) { this._lastResult = Math.max(this._lastResult, now); this.gels = (this.gels || 0) + 1; }
+    this._pas = pas;
     // Regard périmé : il n'est plus « regardé » (sinon l'appli croit qu'on le regarde encore, sans pouvoir le vérifier).
     if (this.stale && this.looking) { this.looking = false; this._facingN = 0; if (this.onLook) this.onLook(false); }
     if (!document.hidden && this.stream && (this.video.readyState < 2 || this._trackDead())) {

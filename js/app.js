@@ -39,7 +39,11 @@ import { DicteeMethodes } from './app/dictee.js';
 import { OUTILS_VOITURE, appli, pont, VOITURE_QUITTE_MS, RE_CONSIGNE_FONDEE, MAJ_VERIF_MS, PREROLL_MS, VISAGE_ATTENTE_MS, SEG_GAP_MS, SEG_VU_MIN, TAIL_MS, TAIL_NOAEC_MS, TURN_GATE_MS, LOOK_GRACE_MS, REGARD_DIALOGUE_MS, LOOKED_IDLE_MS, VOITURE, APRES_OUTIL_MS, ATTENTE_GOOGLE_MS, ATTENTE_EXPLIQUE_MS, MICRO_RETENU_MS, REPONDS_APRES_MS, LENT_APRES_FORCE_MS, CAR_IDLE_MS, BYNAME_IDLE_MS, NAME_GATE_MS, ECO_TAIL_MS, pad, $, enAnglais, cleanSpeech, emotionDuTexte, realPhrase, shorten, isNetErr, concat } from './app/commun.js';
 export { emotionDuTexte, texteCompare, memeDebut } from './app/commun.js';
 
-const VERSION = '1.46.7';
+const VERSION = '1.46.8';
+// Gels de la tablette (remarque de Timothée du 05/12/26 : « elle reste figée, je suis obligé de la redémarrer souvent »).
+// Un gel : la page au premier plan n'a rien pu faire pendant 5 s ou plus. 3 gels en 15 min → page rechargée dès qu'il est
+// en veille (une fois par 30 min au plus), comme un redémarrage, sans qu'il ait à le faire lui-même.
+const GEL_MS = 5000, GELS_RECHARGE = 3, GELS_FENETRE_MS = 15 * 60000, GEL_RECHARGE_MIN_MS = 30 * 60000;
 
 class App {
   constructor() {
@@ -105,16 +109,23 @@ class App {
     this._lireNouveautes();
     setInterval(() => this._checkUpdate(), MAJ_VERIF_MS); setTimeout(() => this._checkUpdate(), 60000);   // tout de suite (16/11/26)
     setInterval(() => this._tick(), 50);
+    // Toutes les 30 min, une ligne de santé au journal (05/12/26) : une mémoire qui grossit d'heure en heure se verra.
+    setInterval(() => { if (!document.hidden) this.log(`Santé : mémoire ${this._memoireDecrire()} ; gels : ${this._gelsDecrire()} ; démarré il y a ${Math.round((Date.now() - this.bootAt) / 3600000)} h`); }, 30 * 60000);
     // Surveillance de la charge : si la tablette prend du retard, on allège l'animation (jamais de file d'attente qui s'allonge).
     let lastBeat = performance.now(); this.lag = 0; this._t0 = lastBeat;   // on ignore le démarrage (chargement des modèles)
     let lastDrawn = 0, slow = 0;
     setInterval(() => {
-      const t = performance.now(), late = t - lastBeat - 1000; lastBeat = t;
+      const t = performance.now(), avant = lastBeat, late = t - avant - 1000; lastBeat = t;
       // Appli en arrière-plan ou écran éteint : le navigateur met les minuteries en pause. Ce n'est pas de la lenteur.
-      if (document.hidden || t - (this._shownAt || 0) < 3000 || late > 10000) {
+      // (Avant le 05/12/26, tout retard de plus de 10 s était rangé ici, même appli au premier plan : les gels de la tablette
+      // du 03/12/26, 10 à 75 s, passaient pour « écran éteint ». Maintenant, seul un vrai passage en arrière-plan compte.)
+      const cachee = document.hidden || (this._visAt || 0) >= avant;
+      if (cachee || t - (this._shownAt || 0) < 3000 || late > 600000) {
         if (late > 400) this.log(`Appli en arrière-plan ou écran éteint pendant ${Math.round(late / 1000)} s`);
         return;
       }
+      if (late >= GEL_MS) this._gel(late);
+      if (late > 10000) return;
       this.lag = this.lag * 0.8 + Math.max(0, late) * 0.2;
       if (late > 400) this.log(`Tablette en retard de ${Math.round(late)} ms`);
       if (t - this._t0 > 30000 && this.lag > 150 && !this._light) { this._light = true; this.face.maxFpsLight = true; this.log('Mode allégé : animation à 30 images/s'); }
@@ -184,6 +195,8 @@ class App {
       'Vision': v ? `${v.mode}, regard ${v.gazeReady ? 'prêt' : v.modelsDone ? 'indisponible' : 'en chargement'} (${v.delegate === 'GPU' ? 'carte graphique' : 'processeur'}), analyse ${Math.round(v.stats.ms || 0)} ms (visages ${Math.round(v.stats.fd || 0)}, regard ${Math.round(v.stats.lm || 0)}), ${v.faces || 0} visage(s), on le regarde : ${v.looking ? 'oui' : 'non'}${v.errors.length ? ' — ' + v.errors.join(' · ') : ''}${v.restarts ? `, relancée ${v.restarts} fois` : ''}${v.fixes.length ? `, ${v.fixes.length} réparation(s)` : ''}` : 'caméra coupée',
       'Visage': `${this.drawFps || 0} images/s${this._light ? ', mode allégé' : ''}${this.face.maxDpr ? ', finesse ' + this.face.maxDpr : ''}`,
       'Retard de la tablette': `${Math.round(this.lag || 0)} ms`,
+      'Gels de la tablette': this._gelsDecrire(),
+      'Mémoire de la page': this._memoireDecrire(),
       'Son': this.audio.describe(),
       'Réponses du direct': this.brain.proactive === false ? 'répond à tout ce qu\'il entend (proactivité coupée)' : 'Gemini choisit à quoi répondre (réglage refusé par le modèle)',
       'Photos': `seulement à la demande — ${this._photos || 0} prise(s) depuis le démarrage`,
@@ -241,7 +254,7 @@ class App {
     else if (this._voitureBt) this.log('Voiture : caméra éteinte');
     this.sensors.startMotion(); this.sensors.startBattery();
     this._watchSpeed();
-    this._wakeLock(); document.addEventListener('visibilitychange', () => { if (!document.hidden) { this._shownAt = performance.now(); this._wakeLock(); this.audio.resume(); this._backFromCall(); this._sourdFin(); this._aDireAuRetour(); } else this._sourdDebut('appli en arrière-plan ou écran éteint'); });
+    this._wakeLock(); document.addEventListener('visibilitychange', () => { this._visAt = performance.now(); if (!document.hidden) { this._shownAt = performance.now(); this._wakeLock(); this.audio.resume(); this._backFromCall(); this._sourdFin(); this._aDireAuRetour(); } else this._sourdDebut('appli en arrière-plan ou écran éteint'); });
     setInterval(() => this._sourdGarde(), 2000);
     if (fromGesture && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => this._freeRotation()).catch(() => {});
     this._freeRotation();
@@ -383,6 +396,49 @@ class App {
     go();
   }
   _rechargerPage() { location.reload(); }
+
+  // Gel de la tablette (voir GEL_MS) : noté au journal (avant le 05/12/26 il passait pour « écran éteint ») et compté ;
+  // trop de gels rapprochés → page rechargée en veille.
+  _gel(ms) {
+    const now = Date.now(), G = (this._gels = this._gels || []);
+    G.push(now); while (G.length && now - G[0] > GELS_FENETRE_MS) G.shift();
+    this._nGels = (this._nGels || 0) + 1; this._gelMax = Math.max(this._gelMax || 0, ms);
+    this.log(`Tablette figée pendant ${Math.round(ms / 1000)} s (${G.length} gel(s) en 15 min)`);
+    if (G.length >= GELS_RECHARGE) this._rechargerGel();
+  }
+  _gelsDecrire() {
+    const n = this._nGels || 0, G = (this._gels || []).filter((t) => Date.now() - t <= GELS_FENETRE_MS);
+    let avant = ''; try { const r = sessionStorage.getItem('wilson.gelRecharge'); if (r) avant = `, page déjà rechargée pour gels à ${new Date(+r).toTimeString().slice(0, 5).replace(':', 'h')}`; } catch (_) {}
+    return n ? `${n} depuis le démarrage (le plus long : ${Math.round((this._gelMax || 0) / 1000)} s), ${G.length} dans les 15 dernières min${avant}` : `aucun depuis le démarrage${avant}`;
+  }
+  // Mémoire utilisée par la page (Chrome seulement) et mémoire vive de l'appareil : pour voir si elle grossit au fil des heures.
+  _memoireDecrire() {
+    const m = performance.memory, Mo = (x) => Math.round(x / 1048576);
+    const ram = navigator.deviceMemory ? `, appareil ${navigator.deviceMemory} Go` : '';
+    return m && m.usedJSHeapSize ? `${Mo(m.usedJSHeapSize)} Mo utilisés sur ${Mo(m.jsHeapSizeLimit)} Mo${ram}` : `inconnue${ram}`;
+  }
+  // Trop de gels rapprochés : la page est rechargée (comme un redémarrage), seulement en veille — jamais pendant une
+  // discussion, un appel, les réglages ni un outil —, une fois par 30 min au plus. Après ça, si les gels continuent, c'est
+  // la tablette elle-même (Android, chaleur, mémoire) : c'est noté au journal.
+  _rechargerGel() {
+    if (this._majEnCours || this._gelRecharge) return;
+    let avant = 0; try { avant = +(sessionStorage.getItem('wilson.gelRecharge') || 0); } catch (_) {}
+    if (Date.now() - avant < GEL_RECHARGE_MIN_MS) {
+      if (!this._gelDejaDit) { this._gelDejaDit = true; this.log('Tablette toujours figée malgré le rechargement de la page : c\'est la tablette elle-même qui est surchargée'); }
+      return;
+    }
+    this._gelRecharge = true;
+    const go = () => {
+      const occupe = this.state !== 'veille' || this.phone || this.settingsOpen || this._majEnCours || (this.audio && this.audio.playing)
+        || this._outilsEnCours > 0 || (this._searches && this._searches.size);
+      if (occupe) return setTimeout(go, 5000);
+      try { sessionStorage.setItem('wilson.gelRecharge', String(Date.now())); } catch (_) {}
+      this.log(`Tablette figée ${(this._gels || []).length} fois en 15 min : rechargement de la page, comme au démarrage (mémoire : ${this._memoireDecrire()})`, true);
+      this.remote.flush({ beacon: true });
+      setTimeout(() => this._rechargerPage(), 1500);
+    };
+    go();
+  }
   // Remarque → correction tout de suite par Claude sur le PC (décision de Timothée du 16/11/26), avec les 15 dernières
   // minutes du journal de l'appareil (ce qu'il a dit, ce que Wilson a répondu, les outils, les erreurs).
   async lancerCorrection(remarque) {
