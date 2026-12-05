@@ -56,6 +56,7 @@ check(`… calcul léger (${calc.toFixed(1)} ms par comparaison)`, calc < 60);
 // Vérification par la transcription (C6)
 check('Nom reconnu dans la transcription', ['Wilson, qui je vois demain ?', 'wilson appelle Gaudin', 'Vilson ?', 'Hé Wilsonne'].every(nomDit) && !['Nelson est là', 'Wilfried', 'Je vais chez un client'].some(nomDit));
 check('… même déformé par Gemini (tablette, 04/12/26) : « Watson », « Olsen », « Wilsen »', ['Ça va Watson ?', 'Det var Olsen.', 'Hé Olson', 'Wilsen, allume la lumière'].every(nomDit) && !['Nelson est là', 'Il fait beau', 'Ça va ?', 'Comment ça va ?', 'Wilfried'].some(nomDit));
+check('… et « Ulsan » (tablette, 05/12/26, 10h27:36)', ['Ulsan allume la grande lumière.', 'Ulson, éteins la télé'].every(nomDit) && !['Il est à Ulm', 'Allume la grande', 'Merci.'].some(nomDit));
 o2.oublier();
 check('Oublier mes empreintes', !o2.ready && !mem.has('wilson.oreille'));
 console.log(`\n${ok}/${ok + ko} vérifications OK`);

@@ -257,7 +257,16 @@ export class Maison {
       const inv = await this._inv(signal);
       const e = this._trouver(inv, appareil);
       if (!e) return { ok: false, info: `Appareil « ${appareil} » introuvable. Appareils : ${inv.filter((x) => x.domaine !== 'remote').map((x) => `${x.nom} [${x.id}]`).join(', ')}. Choisis le bon, ou demande-lui lequel si c'est ambigu.` };
-      const r = await this._agir(e, action, String(valeur || '').trim(), inv, signal);
+      // Journal du 05/12/26, 19h16:30 : « allume la télé … avec YouTube » → Gemini a demandé « allumer » la télé puis, 2 s
+      // après, « appli YouTube » ; les deux ont lancé l'allumage en même temps : télé « éteint » 9 s plus tard, et YouTube
+      // « pas allumée à temps ». Les commandes de la télé (lecteurs et télécommande) passent donc l'une après l'autre.
+      const agir = () => this._agir(e, action, String(valeur || '').trim(), inv, signal);
+      let r;
+      if (e.domaine === 'media_player' || e.domaine === 'remote') {
+        const p = (this._fileTele || Promise.resolve()).then(agir);
+        this._fileTele = p.catch(() => {});
+        r = await p;
+      } else r = await agir();
       this.log(`Maison : ${action}${valeur ? ' « ' + valeur + ' »' : ''} → ${e.nom} : ${r.ok ? 'ok' : 'échec'} — ${r.info} (${((performance.now() - t0) / 1000).toFixed(1)} s)`, true);
       return r;
     } catch (err) {
