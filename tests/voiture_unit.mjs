@@ -262,5 +262,11 @@ for (const t of ["pour mon client là que je vais voir. Je lui avais fait un ema
 for (const t of ["C'est quoi l'adresse mail de Monsieur Martin ?", 'Dernières commandes de Dupont', "Donne-moi l'adresse e-mail d'Aurélien.", 'Ajoute une tâche pour Monsieur Martin.'])
   check(`pas une demande sur ses e-mails : « ${t.slice(0, 50)} »`, !V.parleMails(t));
 
+// Journal du 07/12/26, 11h35-11h37 : une question de suite sur sa bourse envoyée trois fois à l'analyste du CRM.
+for (const t of ["Ton seuil de vente est fixé à 12,50 € l'action.", "Ben, c'est normal, il faut que tu regardes dans mon suivi boursier.", "Combien de pourcentage il faut que l'action monte pour la vendre ?", 'Elle est comment la bourse, le CAC 40 ?', 'Il reste combien sur mon PEA ?'])
+  check(`question sur sa bourse : « ${t.slice(0, 50)} »`, V.parleBourse(t));
+for (const t of ['Dernières commandes de Dupont', 'Quel est le prix du joint chez Dupont ?', "C'est quoi le plan d'action commerciale pour Dupont ?", 'et elle aura quel prix normalement ?'])
+  check(`pas une question sur sa bourse : « ${t.slice(0, 50)} »`, !V.parleBourse(t));
+
 console.log(`\n${ok}/${ok + ko} vérifications réussies`);
 process.exit(ko ? 1 : 0);
