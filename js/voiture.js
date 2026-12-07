@@ -340,6 +340,15 @@ export function parleMails(t) {
   const x = plat(t);
   return /\b(e-?mails?|e mails?|mails?|courriels?|messagerie|boite (mail|de reception))\b/.test(x) && !/\badresses? (e-?mail|e mail|mail|electronique)\b/.test(x);
 }
+// Son suivi bourse (journal du 07/12/26, 11h35-11h37, en voiture) : juste après l'outil bourse, « et elle aura quel prix
+// normalement ? » (une de ses actions) a été retenu par le verrou de vérité, qui a exigé crm_question : trois fois de suite l'analyste du
+// CRM a répondu qu'il n'avait pas accès à sa bourse, et Timothée s'est agacé (« tu as accès à mon suivi »). Sa bourse, son PEA,
+// ses actions, son LDD ne sont pas dans le CRM : c'est l'outil bourse.
+export function parleBourse(t) {
+  const x = plat(t);
+  return /\b(bourses?|boursiers?|boursieres?|pea|ldd|cac ?40|plus-values?|moins-values?|seuil de vente|limite de vente|dividendes?)\b/.test(x)
+    || (/\bactions?\b/.test(x) && /\b(vend\w*|cours|valeur|prix|monte\w*|baisse\w*|seuil|pru)\b/.test(x) && !/\bactions? (commerciales?|de vente chez|marketing)\b/.test(x));
+}
 // crm_question avec une écriture (journal du 12/11/26, 09h55 : « Enregistre la visite chez … » envoyé à Claude, en lecture
 // seule : « je ne peux pas enregistrer »). Une demande d'écrire n'est jamais une question.
 // Journal du 26/11/26, 09h26-09h27 et 11h38 : ses remarques sur Wilson lui-même (« coupure de parole pendant la dictée »,

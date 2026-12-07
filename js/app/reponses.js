@@ -330,14 +330,23 @@ export class ReponsesMethodes {
     // enregistrer) envoyé à l'analyste comme une question. Quand Wilson parlait d'écrire, c'est une écriture : crm_noter.
     const ecrit = VP.estEcriture(user) || VP.parleEcriture(dit);
     const mails = !ecrit && VP.parleMails(user) && this.claude && this.claude.on;
-    const quoi = VP.estItineraire(user) || VP.annonceGuidage(dit) ? 'itineraire avec le nom du client (rien n\'est lancé tant que l\'outil ne l\'a pas fait)'
+    // Journal du 07/12/26, 11h35-11h37 : une question de suite sur sa bourse envoyée trois fois à l'analyste du CRM.
+    const itin = VP.estItineraire(user) || VP.annonceGuidage(dit);
+    const bourse = !itin && !ecrit && !mails && (VP.parleBourse(user) || VP.parleBourse(dit));
+    const quoi = itin ? 'itineraire avec le nom du client (rien n\'est lancé tant que l\'outil ne l\'a pas fait)'
       : mails ? 'mails avec sa demande complète (ses e-mails ne sont pas dans le CRM : Claude, sur l\'ordinateur de la maison, lit sa messagerie)'
+      : bourse ? 'bourse (action lire), puis réponds-lui d\'après ce qu\'il rend (sa bourse, son PEA, ses actions et son LDD ne sont PAS dans le CRM : n\'appelle pas crm_question)'
       : ecrit ? 'crm_noter avec ce qu\'il t\'a dicté (rien n\'est préparé dans le CRM tant que crm_noter ne l\'a pas fait ; une visite : type compte_rendu, échange visite, texte « Visite » et les personnes vues), puis relis-lui la phrase préparée'
       : VP.questionContacts(user) ? 'crm_contacts avec le nom du client'
       : /contact|telephone|numero|adresse|fiche|derniere visite|qui (est|sont)/.test(u) ? 'crm_client avec le nom du client'
       : 'crm_question avec sa question complète';
     if (S.n === 1) {
       this.brain.sendText(`[Ta réponse (« ${String(dit || '').slice(0, 100)} ») n'a PAS été dite : tu n'as consulté aucun outil, elle n'était pas vérifiée. Timothée a dit : « ${String(user || '').slice(0, 220)} ». Appelle maintenant ${quoi}, sans rien dire avant. Sans résultat d'outil, tu ne sais rien. Si tu n'as pas compris sa demande, demande-lui simplement de la redire.]`);
+      return;
+    }
+    if (bourse) {                                          // jamais l'analyste du CRM pour sa bourse
+      this.log('Verrou de vérité : toujours aucun outil pour sa bourse — je lui fais redemander');
+      this._vvDicte('[Dis-lui seulement : « Je n\'ai pas réussi à lire ton suivi bourse. Redis-moi ta question, s\'il te plaît. »]');
       return;
     }
     if (ecrit || mails || VP.estItineraire(user) || VP.annonceGuidage(dit) || !this.crm.on || !user) {

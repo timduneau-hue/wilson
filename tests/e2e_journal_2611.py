@@ -283,11 +283,24 @@ async def main():
             W._sansOutil = null; W._vvForcer("C'est quoi l'adresse mail de Monsieur Martin ?", 'Je regarde.');
             const adr = out.slice(); out.length = 0;
             W._sansOutil = null; W._vvForcer('Quels clients ont commandé du joint ce mois-ci ?', 'Je regarde.');
-            return { un, adr, crm: out.slice() };
+            const crm = out.slice(); out.length = 0;
+            // Journal du 07/12/26, 11h35-11h37 : une question de suite sur sa bourse, juste après l'outil bourse.
+            const a0 = W._analyseDirecte, analyses = []; W._analyseDirecte = (q) => analyses.push(q);
+            try {
+              W._sansOutil = null; W._vvForcer('et elle aura quel prix normalement ?', "Ton seuil de vente est fixé à 12,50 € l'action.");
+              const bourse = out.slice(); out.length = 0;
+              W._vvForcer('et elle aura quel prix normalement ?', "Ton seuil de vente est fixé à 12,50 € l'action.");
+              const bourse2 = out.slice(); out.length = 0;
+              W._sansOutil = null; W._vvForcer("Ben, c'est normal, il faut que tu regardes dans mon suivi boursier.", 'Je regarde.');
+              return { un, adr, crm, bourse, bourse2, suivi: out.slice(), analyses };
+            } finally { W._analyseDirecte = a0; }
           } finally { W.brain.sendText = s0; delete W.claude.on; W._sansOutil = null; } })()""")
         check('10h29 : « tu peux me rappeler ce qu\'il y avait dans cet email ? » sans outil → mails exigé, plus crm_question', any('Appelle maintenant mails' in t for t in r['un']) and not any('crm_question' in t for t in r['un']), str(r['un'])[:300])
         check('… « l\'adresse mail de Monsieur Martin » reste une fiche du CRM (crm_client)', any('crm_client' in t for t in r['adr']) and not any('Appelle maintenant mails' in t for t in r['adr']), str(r['adr'])[:300])
         check('… une question sur ses clients reste pour l\'analyste du CRM', any('crm_question' in t for t in r['crm']), str(r['crm'])[:300])
+        check('07/12/26 11h35 : « et elle aura quel prix normalement ? » (seuil de vente de l\'action) sans outil → l\'outil bourse, plus l\'analyste du CRM', any('Appelle maintenant bourse' in t for t in r['bourse']) and not any('Appelle maintenant crm_question' in t for t in r['bourse']), str(r['bourse'])[:300])
+        check('… deuxième fois sans outil : il lui fait redire sa question, jamais l\'analyste du CRM pour sa bourse', any('suivi bourse' in t for t in r['bourse2']) and not r['analyses'], str(r['bourse2'])[:300] + str(r['analyses']))
+        check('… « regarde dans mon suivi boursier » → l\'outil bourse', any('Appelle maintenant bourse' in t for t in r['suivi']), str(r['suivi'])[:300])
 
         # ---------- 11. 27/11/26, 11h09 : « Appelle papi » → un proche, pas un client : rien cherché dans le CRM ----------
         r = await page.evaluate("""(async () => { const C = wilson.crm, q0 = C._qui, vus = [];
